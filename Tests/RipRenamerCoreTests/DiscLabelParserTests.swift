@@ -1,0 +1,37 @@
+import Testing
+@testable import RipRenamerCore
+
+@Suite struct DiscLabelParserTests {
+    @Test func makeMKVSeriesFile() {
+        let label = DiscLabelParser.parse("Doctor Who Series 4 Disc 1_t00.mkv")
+        #expect(label == DiscLabel(title: "Doctor Who", season: 4, disc: 1, titleIndex: 0))
+    }
+
+    @Test func upperCaseDiscLabelWithCombinedSeasonAndDisc() {
+        let label = DiscLabelParser.parse("BREAKING_BAD_S1_D2")
+        #expect(label == DiscLabel(title: "Breaking Bad", season: 1, disc: 2))
+    }
+
+    @Test func movieLabel() {
+        let label = DiscLabelParser.parse("THE_MATRIX")
+        #expect(label == DiscLabel(title: "The Matrix"))
+    }
+
+    @Test func germanStaffelAndYear() {
+        let label = DiscLabelParser.parse("Doctors Diary (2008) Staffel 2 DVD 3_t12.mkv")
+        #expect(label == DiscLabel(title: "Doctors Diary", year: 2008, season: 2, disc: 3, titleIndex: 12))
+    }
+
+    @Test func sceneStyleName() {
+        let label = DiscLabelParser.parse("Rambo.2008.mkv")
+        #expect(label.title == "Rambo")
+        #expect(label.year == 2008)
+        #expect(label.season == nil)
+    }
+
+    @Test func titleStartingWithSIsNotASeason() {
+        let label = DiscLabelParser.parse("SCREAM_4")
+        #expect(label.season == nil)
+        #expect(label.title == "Scream 4")
+    }
+}

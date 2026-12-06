@@ -1,0 +1,624 @@
+{
+ "streams": [
+  {
+   "index": 0,
+   "codec_name": "vc1",
+   "codec_long_name": "SMPTE VC-1",
+   "profile": "Advanced",
+   "codec_type": "video",
+   "codec_tag_string": "WVC1",
+   "codec_tag": "0x31435657",
+   "width": 1920,
+   "height": 1080,
+   "coded_width": 1920,
+   "coded_height": 1080,
+   "closed_captions": 0,
+   "has_b_frames": 1,
+   "sample_aspect_ratio": "1:1",
+   "display_aspect_ratio": "16:9",
+   "pix_fmt": "yuv420p",
+   "level": 3,
+   "color_space": "bt709",
+   "color_transfer": "bt709",
+   "color_primaries": "bt709",
+   "chroma_location": "left",
+   "field_order": "progressive",
+   "refs": 1,
+   "r_frame_rate": "24000/1001",
+   "avg_frame_rate": "24000/1001",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "duration_ts": 5474302,
+   "duration": "5474.302000",
+   "disposition": {
+    "default": 0,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "eng",
+    "BPS-eng": "27585497",
+    "DURATION-eng": "01:31:14.302000000",
+    "NUMBER_OF_FRAMES-eng": "131252",
+    "NUMBER_OF_BYTES-eng": "18876418135",
+    "_STATISTICS_WRITING_APP-eng": "mkvmerge v45.0.0 ('Heaven in Pennies') 64-bit",
+    "_STATISTICS_WRITING_DATE_UTC-eng": "2020-04-11 15:47:16",
+    "_STATISTICS_TAGS-eng": "BPS DURATION NUMBER_OF_FRAMES NUMBER_OF_BYTES"
+   }
+  },
+  {
+   "index": 1,
+   "codec_name": "dts",
+   "codec_long_name": "DCA (DTS Coherent Acoustics)",
+   "profile": "DTS-HD MA",
+   "codec_type": "audio",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "sample_fmt": "s32p",
+   "sample_rate": "48000",
+   "channels": 8,
+   "channel_layout": "7.1",
+   "bits_per_sample": 0,
+   "r_frame_rate": "0/0",
+   "avg_frame_rate": "0/0",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "bits_per_raw_sample": "24",
+   "disposition": {
+    "default": 1,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "eng",
+    "title": "Surround 7.1",
+    "BPS-eng": "5220772",
+    "DURATION-eng": "01:31:14.262000000",
+    "NUMBER_OF_FRAMES-eng": "513212",
+    "NUMBER_OF_BYTES-eng": "3572484540",
+    "_STATISTICS_WRITING_APP-eng": "mkvmerge v45.0.0 ('Heaven in Pennies') 64-bit",
+    "_STATISTICS_WRITING_DATE_UTC-eng": "2020-04-11 15:47:16",
+    "_STATISTICS_TAGS-eng": "BPS DURATION NUMBER_OF_FRAMES NUMBER_OF_BYTES"
+   }
+  },
+  {
+   "index": 2,
+   "codec_name": "ac3",
+   "codec_long_name": "ATSC A/52A (AC-3)",
+   "codec_type": "audio",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "sample_fmt": "fltp",
+   "sample_rate": "48000",
+   "channels": 1,
+   "channel_layout": "mono",
+   "bits_per_sample": 0,
+   "dmix_mode": "-1",
+   "ltrt_cmixlev": "-1.000000",
+   "ltrt_surmixlev": "-1.000000",
+   "loro_cmixlev": "-1.000000",
+   "loro_surmixlev": "-1.000000",
+   "r_frame_rate": "0/0",
+   "avg_frame_rate": "0/0",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "bit_rate": "192000",
+   "disposition": {
+    "default": 0,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "ger",
+    "title": "Mono",
+    "BPS-eng": "192000",
+    "DURATION-eng": "01:31:14.272000000",
+    "NUMBER_OF_FRAMES-eng": "171071",
+    "NUMBER_OF_BYTES-eng": "131382528",
+    "_STATISTICS_WRITING_APP-eng": "mkvmerge v45.0.0 ('Heaven in Pennies') 64-bit",
+    "_STATISTICS_WRITING_DATE_UTC-eng": "2020-04-11 15:47:16",
+    "_STATISTICS_TAGS-eng": "BPS DURATION NUMBER_OF_FRAMES NUMBER_OF_BYTES"
+   }
+  },
+  {
+   "index": 3,
+   "codec_name": "ac3",
+   "codec_long_name": "ATSC A/52A (AC-3)",
+   "codec_type": "audio",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "sample_fmt": "fltp",
+   "sample_rate": "48000",
+   "channels": 2,
+   "channel_layout": "stereo",
+   "bits_per_sample": 0,
+   "dmix_mode": "-1",
+   "ltrt_cmixlev": "-1.000000",
+   "ltrt_surmixlev": "-1.000000",
+   "loro_cmixlev": "-1.000000",
+   "loro_surmixlev": "-1.000000",
+   "r_frame_rate": "0/0",
+   "avg_frame_rate": "0/0",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "bit_rate": "192000",
+   "disposition": {
+    "default": 0,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "eng",
+    "title": "Filmmakers' Commentary",
+    "BPS-eng": "192000",
+    "DURATION-eng": "01:31:14.272000000",
+    "NUMBER_OF_FRAMES-eng": "171071",
+    "NUMBER_OF_BYTES-eng": "131382528",
+    "_STATISTICS_WRITING_APP-eng": "mkvmerge v45.0.0 ('Heaven in Pennies') 64-bit",
+    "_STATISTICS_WRITING_DATE_UTC-eng": "2020-04-11 15:47:16",
+    "_STATISTICS_TAGS-eng": "BPS DURATION NUMBER_OF_FRAMES NUMBER_OF_BYTES"
+   }
+  },
+  {
+   "index": 4,
+   "codec_name": "ac3",
+   "codec_long_name": "ATSC A/52A (AC-3)",
+   "codec_type": "audio",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "sample_fmt": "fltp",
+   "sample_rate": "48000",
+   "channels": 2,
+   "channel_layout": "stereo",
+   "bits_per_sample": 0,
+   "dmix_mode": "-1",
+   "ltrt_cmixlev": "-1.000000",
+   "ltrt_surmixlev": "-1.000000",
+   "loro_cmixlev": "-1.000000",
+   "loro_surmixlev": "-1.000000",
+   "r_frame_rate": "0/0",
+   "avg_frame_rate": "0/0",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "bit_rate": "192000",
+   "disposition": {
+    "default": 0,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "eng",
+    "title": "Cast & Crew Commentary",
+    "BPS-eng": "192000",
+    "DURATION-eng": "01:31:14.272000000",
+    "NUMBER_OF_FRAMES-eng": "171071",
+    "NUMBER_OF_BYTES-eng": "131382528",
+    "_STATISTICS_WRITING_APP-eng": "mkvmerge v45.0.0 ('Heaven in Pennies') 64-bit",
+    "_STATISTICS_WRITING_DATE_UTC-eng": "2020-04-11 15:47:16",
+    "_STATISTICS_TAGS-eng": "BPS DURATION NUMBER_OF_FRAMES NUMBER_OF_BYTES"
+   }
+  },
+  {
+   "index": 5,
+   "codec_name": "hdmv_pgs_subtitle",
+   "codec_long_name": "HDMV Presentation Graphic Stream subtitles",
+   "codec_type": "subtitle",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "r_frame_rate": "0/0",
+   "avg_frame_rate": "0/0",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "duration_ts": 5474302,
+   "duration": "5474.302000",
+   "disposition": {
+    "default": 1,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "eng",
+    "BPS-eng": "24829",
+    "DURATION-eng": "01:30:52.676000000",
+    "NUMBER_OF_FRAMES-eng": "1894",
+    "NUMBER_OF_BYTES-eng": "16923685",
+    "_STATISTICS_WRITING_APP-eng": "mkvmerge v45.0.0 ('Heaven in Pennies') 64-bit",
+    "_STATISTICS_WRITING_DATE_UTC-eng": "2020-04-11 15:47:16",
+    "_STATISTICS_TAGS-eng": "BPS DURATION NUMBER_OF_FRAMES NUMBER_OF_BYTES"
+   }
+  },
+  {
+   "index": 6,
+   "codec_name": "hdmv_pgs_subtitle",
+   "codec_long_name": "HDMV Presentation Graphic Stream subtitles",
+   "codec_type": "subtitle",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "r_frame_rate": "0/0",
+   "avg_frame_rate": "0/0",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "duration_ts": 5474302,
+   "duration": "5474.302000",
+   "disposition": {
+    "default": 0,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "ger",
+    "BPS-eng": "27321",
+    "DURATION-eng": "01:30:52.676000000",
+    "NUMBER_OF_FRAMES-eng": "1888",
+    "NUMBER_OF_BYTES-eng": "18621727",
+    "_STATISTICS_WRITING_APP-eng": "mkvmerge v45.0.0 ('Heaven in Pennies') 64-bit",
+    "_STATISTICS_WRITING_DATE_UTC-eng": "2020-04-11 15:47:16",
+    "_STATISTICS_TAGS-eng": "BPS DURATION NUMBER_OF_FRAMES NUMBER_OF_BYTES"
+   }
+  }
+ ],
+ "chapters": [
+  {
+   "id": -1739051435,
+   "time_base": "1/1000000000",
+   "start": 0,
+   "start_time": "0.000000",
+   "end": 215548666666,
+   "end_time": "215.548667",
+   "tags": {
+    "title": "Chapter 01"
+   }
+  },
+  {
+   "id": 880227528,
+   "time_base": "1/1000000000",
+   "start": 215548666666,
+   "start_time": "215.548667",
+   "end": 351225875000,
+   "end_time": "351.225875",
+   "tags": {
+    "title": "Chapter 02"
+   }
+  },
+  {
+   "id": 94529427,
+   "time_base": "1/1000000000",
+   "start": 351225875000,
+   "start_time": "351.225875",
+   "end": 490907083333,
+   "end_time": "490.907083",
+   "tags": {
+    "title": "Chapter 03"
+   }
+  },
+  {
+   "id": -1343670275,
+   "time_base": "1/1000000000",
+   "start": 490907083333,
+   "start_time": "490.907083",
+   "end": 643976666666,
+   "end_time": "643.976667",
+   "tags": {
+    "title": "Chapter 04"
+   }
+  },
+  {
+   "id": -1939452342,
+   "time_base": "1/1000000000",
+   "start": 643976666666,
+   "start_time": "643.976667",
+   "end": 888012125000,
+   "end_time": "888.012125",
+   "tags": {
+    "title": "Chapter 05"
+   }
+  },
+  {
+   "id": -1243952911,
+   "time_base": "1/1000000000",
+   "start": 888012125000,
+   "start_time": "888.012125",
+   "end": 1106647208333,
+   "end_time": "1106.647208",
+   "tags": {
+    "title": "Chapter 06"
+   }
+  },
+  {
+   "id": -1546930280,
+   "time_base": "1/1000000000",
+   "start": 1106647208333,
+   "start_time": "1106.647208",
+   "end": 1227267708333,
+   "end_time": "1227.267708",
+   "tags": {
+    "title": "Chapter 07"
+   }
+  },
+  {
+   "id": 2137416101,
+   "time_base": "1/1000000000",
+   "start": 1227267708333,
+   "start_time": "1227.267708",
+   "end": 1386301583333,
+   "end_time": "1386.301583",
+   "tags": {
+    "title": "Chapter 08"
+   }
+  },
+  {
+   "id": 704330269,
+   "time_base": "1/1000000000",
+   "start": 1386301583333,
+   "start_time": "1386.301583",
+   "end": 1767390625000,
+   "end_time": "1767.390625",
+   "tags": {
+    "title": "Chapter 09"
+   }
+  },
+  {
+   "id": 2114769781,
+   "time_base": "1/1000000000",
+   "start": 1767390625000,
+   "start_time": "1767.390625",
+   "end": 1899814583333,
+   "end_time": "1899.814583",
+   "tags": {
+    "title": "Chapter 10"
+   }
+  },
+  {
+   "id": -609095912,
+   "time_base": "1/1000000000",
+   "start": 1899814583333,
+   "start_time": "1899.814583",
+   "end": 2062560500000,
+   "end_time": "2062.560500",
+   "tags": {
+    "title": "Chapter 11"
+   }
+  },
+  {
+   "id": -782250341,
+   "time_base": "1/1000000000",
+   "start": 2062560500000,
+   "start_time": "2062.560500",
+   "end": 2223387833333,
+   "end_time": "2223.387833",
+   "tags": {
+    "title": "Chapter 12"
+   }
+  },
+  {
+   "id": -1496376951,
+   "time_base": "1/1000000000",
+   "start": 2223387833333,
+   "start_time": "2223.387833",
+   "end": 2593382458333,
+   "end_time": "2593.382458",
+   "tags": {
+    "title": "Chapter 13"
+   }
+  },
+  {
+   "id": -661176633,
+   "time_base": "1/1000000000",
+   "start": 2593382458333,
+   "start_time": "2593.382458",
+   "end": 2848929416666,
+   "end_time": "2848.929417",
+   "tags": {
+    "title": "Chapter 14"
+   }
+  },
+  {
+   "id": -2118230037,
+   "time_base": "1/1000000000",
+   "start": 2848929416666,
+   "start_time": "2848.929417",
+   "end": 3089586500000,
+   "end_time": "3089.586500",
+   "tags": {
+    "title": "Chapter 15"
+   }
+  },
+  {
+   "id": 1562332471,
+   "time_base": "1/1000000000",
+   "start": 3089586500000,
+   "start_time": "3089.586500",
+   "end": 3379501125000,
+   "end_time": "3379.501125",
+   "tags": {
+    "title": "Chapter 16"
+   }
+  },
+  {
+   "id": -253497108,
+   "time_base": "1/1000000000",
+   "start": 3379501125000,
+   "start_time": "3379.501125",
+   "end": 3531486291666,
+   "end_time": "3531.486292",
+   "tags": {
+    "title": "Chapter 17"
+   }
+  },
+  {
+   "id": -1634627023,
+   "time_base": "1/1000000000",
+   "start": 3531486291666,
+   "start_time": "3531.486292",
+   "end": 3779442333333,
+   "end_time": "3779.442333",
+   "tags": {
+    "title": "Chapter 18"
+   }
+  },
+  {
+   "id": 258699653,
+   "time_base": "1/1000000000",
+   "start": 3779442333333,
+   "start_time": "3779.442333",
+   "end": 4082328250000,
+   "end_time": "4082.328250",
+   "tags": {
+    "title": "Chapter 19"
+   }
+  },
+  {
+   "id": 1657323203,
+   "time_base": "1/1000000000",
+   "start": 4082328250000,
+   "start_time": "4082.328250",
+   "end": 4309346708333,
+   "end_time": "4309.346708",
+   "tags": {
+    "title": "Chapter 20"
+   }
+  },
+  {
+   "id": 1040711239,
+   "time_base": "1/1000000000",
+   "start": 4309346708333,
+   "start_time": "4309.346708",
+   "end": 4534655125000,
+   "end_time": "4534.655125",
+   "tags": {
+    "title": "Chapter 21"
+   }
+  },
+  {
+   "id": -1076761609,
+   "time_base": "1/1000000000",
+   "start": 4534655125000,
+   "start_time": "4534.655125",
+   "end": 4864401208333,
+   "end_time": "4864.401208",
+   "tags": {
+    "title": "Chapter 22"
+   }
+  },
+  {
+   "id": 1713090149,
+   "time_base": "1/1000000000",
+   "start": 4864401208333,
+   "start_time": "4864.401208",
+   "end": 5125662208333,
+   "end_time": "5125.662208",
+   "tags": {
+    "title": "Chapter 23"
+   }
+  },
+  {
+   "id": -1714866255,
+   "time_base": "1/1000000000",
+   "start": 5125662208333,
+   "start_time": "5125.662208",
+   "end": 5346424416666,
+   "end_time": "5346.424417",
+   "tags": {
+    "title": "Chapter 24"
+   }
+  },
+  {
+   "id": -1418870209,
+   "time_base": "1/1000000000",
+   "start": 5346424416666,
+   "start_time": "5346.424417",
+   "end": 5474302166666,
+   "end_time": "5474.302167",
+   "tags": {
+    "title": "Chapter 25"
+   }
+  }
+ ],
+ "format": {
+  "filename": "nightmare.mkv",
+  "nb_streams": 7,
+  "nb_programs": 0,
+  "format_name": "matroska,webm",
+  "format_long_name": "Matroska / WebM",
+  "start_time": "0.000000",
+  "duration": "5474.302000",
+  "size": "22861996132",
+  "bit_rate": "33409915",
+  "probe_score": 100,
+  "tags": {
+   "title": "A NIGHTMARE ON ELM STREET",
+   "encoder": "libebml v1.3.10 + libmatroska v1.5.2",
+   "creation_time": "2020-04-11T15:47:16.000000Z"
+  }
+ }
+}

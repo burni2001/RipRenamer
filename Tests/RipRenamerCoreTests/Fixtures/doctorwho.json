@@ -1,0 +1,403 @@
+{
+ "streams": [
+  {
+   "index": 0,
+   "codec_name": "h264",
+   "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+   "profile": "High",
+   "codec_type": "video",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "width": 1920,
+   "height": 1080,
+   "coded_width": 1920,
+   "coded_height": 1080,
+   "closed_captions": 0,
+   "has_b_frames": 4,
+   "sample_aspect_ratio": "1:1",
+   "display_aspect_ratio": "16:9",
+   "pix_fmt": "yuv420p",
+   "level": 41,
+   "chroma_location": "left",
+   "field_order": "progressive",
+   "refs": 1,
+   "is_avc": "true",
+   "nal_length_size": "4",
+   "r_frame_rate": "24000/1001",
+   "avg_frame_rate": "24000/1001",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "bits_per_raw_sample": "8",
+   "disposition": {
+    "default": 0,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "eng",
+    "BPS-eng": "19920811",
+    "DURATION-eng": "01:15:05.918083333",
+    "NUMBER_OF_FRAMES-eng": "108034",
+    "NUMBER_OF_BYTES-eng": "11220192690",
+    "SOURCE_ID-eng": "001011",
+    "_STATISTICS_WRITING_APP-eng": "MakeMKV v2.0.0 darwin(arm64-release)",
+    "_STATISTICS_WRITING_DATE_UTC-eng": "2026-12-06 15:06:52",
+    "_STATISTICS_TAGS-eng": "BPS DURATION NUMBER_OF_FRAMES NUMBER_OF_BYTES SOURCE_ID"
+   }
+  },
+  {
+   "index": 1,
+   "codec_name": "dts",
+   "codec_long_name": "DCA (DTS Coherent Acoustics)",
+   "profile": "DTS-HD MA",
+   "codec_type": "audio",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "sample_fmt": "s32p",
+   "sample_rate": "48000",
+   "channels": 6,
+   "channel_layout": "5.1(side)",
+   "bits_per_sample": 0,
+   "r_frame_rate": "0/0",
+   "avg_frame_rate": "0/0",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "bits_per_raw_sample": "24",
+   "disposition": {
+    "default": 1,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "eng",
+    "title": "Surround 5.1",
+    "BPS-eng": "4471590",
+    "DURATION-eng": "01:15:05.920000000",
+    "NUMBER_OF_FRAMES-eng": "422430",
+    "NUMBER_OF_BYTES-eng": "2518578540",
+    "SOURCE_ID-eng": "001100",
+    "_STATISTICS_WRITING_APP-eng": "MakeMKV v2.0.0 darwin(arm64-release)",
+    "_STATISTICS_WRITING_DATE_UTC-eng": "2026-12-06 15:06:52",
+    "_STATISTICS_TAGS-eng": "BPS DURATION NUMBER_OF_FRAMES NUMBER_OF_BYTES SOURCE_ID"
+   }
+  },
+  {
+   "index": 2,
+   "codec_name": "dts",
+   "codec_long_name": "DCA (DTS Coherent Acoustics)",
+   "profile": "DTS",
+   "codec_type": "audio",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "sample_fmt": "fltp",
+   "sample_rate": "48000",
+   "channels": 6,
+   "channel_layout": "5.1(side)",
+   "bits_per_sample": 0,
+   "r_frame_rate": "0/0",
+   "avg_frame_rate": "0/0",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "bit_rate": "1536000",
+   "disposition": {
+    "default": 0,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "eng",
+    "title": "Surround 5.1",
+    "BPS-eng": "1509000",
+    "DURATION-eng": "01:15:05.920000000",
+    "NUMBER_OF_FRAMES-eng": "422430",
+    "NUMBER_OF_BYTES-eng": "849929160",
+    "SOURCE_ID-eng": "001100",
+    "_STATISTICS_WRITING_APP-eng": "MakeMKV v2.0.0 darwin(arm64-release)",
+    "_STATISTICS_WRITING_DATE_UTC-eng": "2026-12-06 15:06:52",
+    "_STATISTICS_TAGS-eng": "BPS DURATION NUMBER_OF_FRAMES NUMBER_OF_BYTES SOURCE_ID"
+   }
+  },
+  {
+   "index": 3,
+   "codec_name": "ac3",
+   "codec_long_name": "ATSC A/52A (AC-3)",
+   "codec_type": "audio",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "sample_fmt": "fltp",
+   "sample_rate": "48000",
+   "channels": 2,
+   "channel_layout": "stereo",
+   "bits_per_sample": 0,
+   "dmix_mode": "-1",
+   "ltrt_cmixlev": "-1.000000",
+   "ltrt_surmixlev": "-1.000000",
+   "loro_cmixlev": "-1.000000",
+   "loro_surmixlev": "-1.000000",
+   "r_frame_rate": "0/0",
+   "avg_frame_rate": "0/0",
+   "time_base": "1/1000",
+   "start_pts": 0,
+   "start_time": "0.000000",
+   "bit_rate": "256000",
+   "disposition": {
+    "default": 0,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "eng",
+    "title": "Stereo",
+    "BPS-eng": "256000",
+    "DURATION-eng": "01:15:05.920000000",
+    "NUMBER_OF_FRAMES-eng": "140810",
+    "NUMBER_OF_BYTES-eng": "144189440",
+    "SOURCE_ID-eng": "001101",
+    "_STATISTICS_WRITING_APP-eng": "MakeMKV v2.0.0 darwin(arm64-release)",
+    "_STATISTICS_WRITING_DATE_UTC-eng": "2026-12-06 15:06:52",
+    "_STATISTICS_TAGS-eng": "BPS DURATION NUMBER_OF_FRAMES NUMBER_OF_BYTES SOURCE_ID"
+   }
+  },
+  {
+   "index": 4,
+   "codec_name": "hdmv_pgs_subtitle",
+   "codec_long_name": "HDMV Presentation Graphic Stream subtitles",
+   "codec_type": "subtitle",
+   "codec_tag_string": "[0][0][0][0]",
+   "codec_tag": "0x0000",
+   "width": 1920,
+   "height": 1080,
+   "r_frame_rate": "0/0",
+   "avg_frame_rate": "0/0",
+   "time_base": "1/1000",
+   "start_pts": 1585,
+   "start_time": "1.585000",
+   "disposition": {
+    "default": 0,
+    "dub": 0,
+    "original": 0,
+    "comment": 0,
+    "lyrics": 0,
+    "karaoke": 0,
+    "forced": 0,
+    "hearing_impaired": 0,
+    "visual_impaired": 0,
+    "clean_effects": 0,
+    "attached_pic": 0,
+    "timed_thumbnails": 0
+   },
+   "tags": {
+    "language": "eng",
+    "BPS-eng": "40915",
+    "DURATION-eng": "01:14:22.395437500",
+    "NUMBER_OF_FRAMES-eng": "2056",
+    "NUMBER_OF_BYTES-eng": "22822750",
+    "SOURCE_ID-eng": "001200",
+    "_STATISTICS_WRITING_APP-eng": "MakeMKV v2.0.0 darwin(arm64-release)",
+    "_STATISTICS_WRITING_DATE_UTC-eng": "2026-12-06 15:06:52",
+    "_STATISTICS_TAGS-eng": "BPS DURATION NUMBER_OF_FRAMES NUMBER_OF_BYTES SOURCE_ID"
+   }
+  }
+ ],
+ "chapters": [
+  {
+   "id": 911663782,
+   "time_base": "1/1000000000",
+   "start": 0,
+   "start_time": "0.000000",
+   "end": 389013625000,
+   "end_time": "389.013625",
+   "tags": {
+    "title": "Chapter 01"
+   }
+  },
+  {
+   "id": -636767748,
+   "time_base": "1/1000000000",
+   "start": 389013625000,
+   "start_time": "389.013625",
+   "end": 686310625000,
+   "end_time": "686.310625",
+   "tags": {
+    "title": "Chapter 02"
+   }
+  },
+  {
+   "id": 1614563224,
+   "time_base": "1/1000000000",
+   "start": 686310625000,
+   "start_time": "686.310625",
+   "end": 942107833333,
+   "end_time": "942.107833",
+   "tags": {
+    "title": "Chapter 03"
+   }
+  },
+  {
+   "id": 677974562,
+   "time_base": "1/1000000000",
+   "start": 942107833333,
+   "start_time": "942.107833",
+   "end": 1479186041666,
+   "end_time": "1479.186042",
+   "tags": {
+    "title": "Chapter 04"
+   }
+  },
+  {
+   "id": -913727153,
+   "time_base": "1/1000000000",
+   "start": 1479186041666,
+   "start_time": "1479.186042",
+   "end": 1930011416666,
+   "end_time": "1930.011417",
+   "tags": {
+    "title": "Chapter 05"
+   }
+  },
+  {
+   "id": 293902476,
+   "time_base": "1/1000000000",
+   "start": 1930011416666,
+   "start_time": "1930.011417",
+   "end": 2328909916666,
+   "end_time": "2328.909917",
+   "tags": {
+    "title": "Chapter 06"
+   }
+  },
+  {
+   "id": -1686095253,
+   "time_base": "1/1000000000",
+   "start": 2328909916666,
+   "start_time": "2328.909917",
+   "end": 2729059666666,
+   "end_time": "2729.059667",
+   "tags": {
+    "title": "Chapter 07"
+   }
+  },
+  {
+   "id": -2141259459,
+   "time_base": "1/1000000000",
+   "start": 2729059666666,
+   "start_time": "2729.059667",
+   "end": 2971885583333,
+   "end_time": "2971.885583",
+   "tags": {
+    "title": "Chapter 08"
+   }
+  },
+  {
+   "id": -283445150,
+   "time_base": "1/1000000000",
+   "start": 2971885583333,
+   "start_time": "2971.885583",
+   "end": 3425797375000,
+   "end_time": "3425.797375",
+   "tags": {
+    "title": "Chapter 09"
+   }
+  },
+  {
+   "id": -1245879921,
+   "time_base": "1/1000000000",
+   "start": 3425797375000,
+   "start_time": "3425.797375",
+   "end": 4059221833333,
+   "end_time": "4059.221833",
+   "tags": {
+    "title": "Chapter 10"
+   }
+  },
+  {
+   "id": 1881321780,
+   "time_base": "1/1000000000",
+   "start": 4059221833333,
+   "start_time": "4059.221833",
+   "end": 4404483416666,
+   "end_time": "4404.483417",
+   "tags": {
+    "title": "Chapter 11"
+   }
+  },
+  {
+   "id": 65849744,
+   "time_base": "1/1000000000",
+   "start": 4404483416666,
+   "start_time": "4404.483417",
+   "end": 4464334875000,
+   "end_time": "4464.334875",
+   "tags": {
+    "title": "Chapter 12"
+   }
+  },
+  {
+   "id": -130209970,
+   "time_base": "1/1000000000",
+   "start": 4464334875000,
+   "start_time": "4464.334875",
+   "end": 4505918083333,
+   "end_time": "4505.918083",
+   "tags": {
+    "title": "Chapter 13"
+   }
+  }
+ ],
+ "format": {
+  "filename": "doctorwho.mkv",
+  "nb_streams": 5,
+  "nb_programs": 0,
+  "format_name": "matroska,webm",
+  "format_long_name": "Matroska / WebM",
+  "start_time": "0.000000",
+  "duration": "4505.918000",
+  "size": "14758567654",
+  "bit_rate": "26202993",
+  "probe_score": 100,
+  "tags": {
+   "title": "Doctor Who Series 4 Disc 1",
+   "encoder": "libmakemkv v2.0.0 (1.3.10/1.5.2) darwin(arm64-release)",
+   "creation_time": "2026-12-06T15:06:52.000000Z"
+  }
+ }
+}

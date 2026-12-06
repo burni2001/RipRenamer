@@ -1,0 +1,97 @@
+import SwiftUI
+import AppKit
+import RipRenamerCore
+
+struct SettingsView: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+        TabView {
+            Form {
+                Section("Inbox") {
+                    FolderField(title: "MakeMKV rips", path: $settings.inboxFolder)
+                }
+                Section("Library") {
+                    FolderList(title: "Movies", paths: $settings.movieFolders)
+                    FolderList(title: "Series", paths: $settings.seriesFolders)
+                }
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("Folders", systemImage: "folder") }
+
+            Form {
+                Section {
+                    SecureField("TMDB API key", text: $settings.tmdbKey)
+                } header: {
+                    Text("TMDB")
+                } footer: {
+                    Text("Free key for personal use at themoviedb.org → Settings → API. Stored in your Keychain. Used from phase 2 on.")
+                }
+                Section {
+                    TextField("ffprobe path", text: $settings.ffprobePath, prompt: Text("Automatic"))
+                    LabeledContent("Found", value: FFProbe.locate(override: settings.ffprobePath)?.executable.path
+                                   ?? "Not found – run \"brew install ffmpeg\"")
+                } header: {
+                    Text("Tools")
+                }
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("Services", systemImage: "network") }
+        }
+        .frame(width: 560, height: 420)
+    }
+}
+
+private struct FolderField: View {
+    let title: String
+    @Binding var path: String
+
+    var body: some View {
+        HStack {
+            TextField(title, text: $path)
+            Button("Choose…") {
+                if let url = pickFolder(start: path) { path = url.path }
+            }
+        }
+    }
+}
+
+private struct FolderList: View {
+    let title: String
+    @Binding var paths: [String]
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(title).font(.headline)
+            ForEach(paths.indices, id: \.self) { index in
+                HStack {
+                    Image(systemName: FileManager.default.fileExists(atPath: paths[index])
+                          ? "checkmark.circle" : "exclamationmark.circle")
+                        .foregroundStyle(FileManager.default.fileExists(atPath: paths[index]) ? .green : .orange)
+                        .help(FileManager.default.fileExists(atPath: paths[index]) ? "Available" : "Not mounted")
+                    Text(paths[index]).textSelection(.enabled)
+                    Spacer()
+                    Button {
+                        paths.remove(at: index)
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+            Button("Add Folder…") {
+                if let url = pickFolder(start: paths.first ?? "/Volumes") { paths.append(url.path) }
+            }
+        }
+    }
+}
+
+@MainActor
+private func pickFolder(start: String) -> URL? {
+    let panel = NSOpenPanel()
+    panel.canChooseDirectories = true
+    panel.canChooseFiles = false
+    panel.directoryURL = URL(fileURLWithPath: start)
+    return panel.runModal() == .OK ? panel.url : nil
+}

@@ -1,0 +1,49 @@
+import SwiftUI
+import AppKit
+
+@main
+struct RipRenamerApp: App {
+    @State private var settings = AppSettings()
+    @State private var model = ScanModel()
+
+    init() {
+        // Started via "swift run", the binary is no regular app yet: give it a Dock icon and focus.
+        NSApplication.shared.setActivationPolicy(.regular)
+    }
+
+    var body: some Scene {
+        WindowGroup("Rip Renamer") {
+            ContentView()
+                .environment(settings)
+                .environment(model)
+                .frame(minWidth: 1000, minHeight: 500)
+                .onAppear { NSApplication.shared.activate() }
+        }
+        .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Rip Renamer") { showAbout() }
+            }
+            CommandGroup(after: .newItem) {
+                Button("Scan Inbox") { Task { await model.scan(settings: settings) } }
+                    .keyboardShortcut("r")
+                    .disabled(model.isScanning)
+            }
+        }
+
+        Settings {
+            SettingsView()
+                .environment(settings)
+        }
+    }
+
+    private func showAbout() {
+        let credits = NSAttributedString(
+            string: "Created by Börni (burni2001)",
+            attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)]
+        )
+        NSApplication.shared.orderFrontStandardAboutPanel(options: [
+            .applicationName: "Rip Renamer",
+            .credits: credits
+        ])
+    }
+}

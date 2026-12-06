@@ -1,0 +1,25 @@
+#!/bin/zsh
+# Builds RipRenamer.app. "./build.sh install" also copies it to ~/Applications.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# Build files live outside the project: OneDrive sync interferes with the build.
+SCRATCH="$HOME/Library/Caches/RipRenamer-build"
+swift build -c release --scratch-path "$SCRATCH"
+BIN="$(swift build -c release --scratch-path "$SCRATCH" --show-bin-path)/RipRenamer"
+
+APP="build/RipRenamer.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN" "$APP/Contents/MacOS/RipRenamer"
+cp Resources/Info.plist "$APP/Contents/Info.plist"
+[[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+codesign --force --deep -s - "$APP"
+echo "Built: $PWD/$APP"
+
+if [[ "${1:-}" == "install" ]]; then
+  mkdir -p ~/Applications
+  rm -rf ~/Applications/RipRenamer.app
+  cp -R "$APP" ~/Applications/
+  echo "Installed: ~/Applications/RipRenamer.app"
+fi
