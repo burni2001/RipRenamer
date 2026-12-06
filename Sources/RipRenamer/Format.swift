@@ -35,11 +35,16 @@ enum Format {
         return parts.joined(separator: " · ")
     }
 
-    /// Preview of the scene tokens phase 2 will use in names.
+    /// Preview of the quality part of a scene name.
     static func sceneTokens(_ quality: Quality) -> String {
-        [quality.language, quality.resolution, quality.source, "REMUX", quality.video, quality.audio]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: ".") + "-boe"
+        SceneNameBuilder().qualityParts(quality).joined(separator: ".") + "-boe"
+    }
+
+    static func candidate(_ candidate: MovieCandidate) -> String {
+        var parts = [candidate.title]
+        if let year = candidate.year { parts[0] += " (\(year))" }
+        if let runtime = candidate.runtime { parts.append("\(runtime) min") }
+        parts.append("\(Int((candidate.score * 100).rounded())) %")
+        return parts.joined(separator: " · ")
     }
 }

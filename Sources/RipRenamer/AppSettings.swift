@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// User settings, stored in UserDefaults. The TMDB key lives in the Keychain instead.
+/// User settings, stored in UserDefaults. API keys live in the Keychain instead.
 @Observable
 final class AppSettings {
     private let defaults: UserDefaults
@@ -14,6 +14,9 @@ final class AppSettings {
     var tmdbKey: String {
         didSet { Keychain.save(tmdbKey, account: Keys.tmdbAccount) }
     }
+    var tvdbKey: String {
+        didSet { Keychain.save(tvdbKey, account: Keys.tvdbAccount) }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -23,6 +26,7 @@ final class AppSettings {
             ?? ["/Volumes/Medien/Serien", "/Volumes/Medien3/Serien"]
         ffprobePath = defaults.string(forKey: Keys.ffprobe) ?? ""
         tmdbKey = Keychain.load(account: Keys.tmdbAccount) ?? ""
+        tvdbKey = Keychain.load(account: Keys.tvdbAccount) ?? ""
     }
 
     private enum Keys {
@@ -31,5 +35,6 @@ final class AppSettings {
         static let series = "seriesFolders"
         static let ffprobe = "ffprobePath"
         static let tmdbAccount = "tmdb-api-key"
+        static let tvdbAccount = "tvdb-api-key"
     }
 }

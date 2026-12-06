@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import RipRenamerCore
 
 @main
 struct RipRenamerApp: App {
@@ -38,7 +39,7 @@ struct RipRenamerApp: App {
 
     private func showAbout() {
         let credits = NSAttributedString(
-            string: "Created by Börni (burni2001)",
+            string: "Created by Börni (burni2001)\n\n\(TMDB.attribution)\n\(TheTVDB.attribution)",
             attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)]
         )
         NSApplication.shared.orderFrontStandardAboutPanel(options: [

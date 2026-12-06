@@ -7,11 +7,15 @@ struct ContentView: View {
     @Environment(ScanModel.self) private var model
     @State private var selection: ScanItem.ID?
     @State private var showInspector = true
+    @State private var confirmApply = false
 
     var body: some View {
         VStack(spacing: 0) {
             if let message = model.errorMessage {
-                Banner(text: message)
+                Banner(text: message, style: .warning) { model.errorMessage = nil }
+            }
+            if let message = model.infoMessage {
+                Banner(text: message, style: .info) { model.infoMessage = nil }
             }
             table
             StatusBar()
@@ -28,6 +32,31 @@ struct ContentView: View {
             return true
         }
         .navigationSubtitle(model.lastScannedFolder ?? settings.inboxFolder)
+        .confirmationDialog(applyTitle, isPresented: $confirmApply) {
+            Button("Rename \(model.plannedOperations.count) Files") {
+                Task { await model.apply(settings: settings) }
+            }
+            .disabled(!model.problems.isEmpty)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(applyMessage)
+        }
+    }
+
+    private var applyTitle: String {
+        model.problems.isEmpty ? "Rename the checked movies?" : "Some renames can't be done"
+    }
+
+    private var applyMessage: String {
+        let problems = model.problems
+        if !problems.isEmpty {
+            return problems.prefix(5).map(\.description).joined(separator: "\n")
+        }
+        let lines = model.plannedOperations.prefix(8).map {
+            "\($0.source.lastPathComponent)\n→ \($0.destination.deletingLastPathComponent().lastPathComponent)/"
+        }
+        let more = model.plannedOperations.count > 8 ? "\n…" : ""
+        return lines.joined(separator: "\n\n") + more + "\n\nFiles stay in this folder. You can undo the whole run."
     }
 
     private var table: some View {
@@ -50,10 +79,8 @@ struct ContentView: View {
                 .width(min: 90, ideal: 130)
             TableColumn("Language") { item in Text(item.quality?.language ?? "English/other") }
                 .width(min: 70, ideal: 90)
-            TableColumn("Chapters") { item in
-                Text(item.info.map { "\($0.chapters.count)" } ?? "–").monospacedDigit()
-            }
-            .width(60)
+            TableColumn("New Name") { item in NewNameCell(item: item) }
+                .width(min: 200, ideal: 380)
             TableColumn("Type") { item in TypeBadge(item: item) }
                 .width(min: 90, ideal: 110)
             TableColumn("Notes") { item in
@@ -61,7 +88,7 @@ struct ContentView: View {
                     .foregroundStyle(item.error == nil ? Color.secondary : Color.red)
                     .help(item.error ?? item.classification?.reasons.joined(separator: "\n") ?? "")
             }
-            .width(min: 160, ideal: 320)
+            .width(min: 120, ideal: 220)
         }
         .overlay {
             if model.items.isEmpty && !model.isScanning {
@@ -84,6 +111,33 @@ struct ContentView: View {
             }
             .disabled(model.isScanning)
             .help("Scan the inbox folder (⌘R)")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                Task { await model.matchMovies(settings: settings) }
+            } label: {
+                Label("Match Movies", systemImage: "wand.and.stars")
+            }
+            .disabled(model.isMatching || model.isScanning || model.movieItems.isEmpty)
+            .help("Look up all movies on TMDB")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                confirmApply = true
+            } label: {
+                Label("Apply", systemImage: "checkmark.circle")
+            }
+            .disabled(model.plannedOperations.isEmpty || model.isScanning)
+            .help("Rename the checked movies")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                Task { await model.undoLast(settings: settings) }
+            } label: {
+                Label("Undo", systemImage: "arrow.uturn.backward")
+            }
+            .disabled(!model.canUndo || model.isScanning)
+            .help("Undo the last rename run")
         }
         ToolbarItem(placement: .primaryAction) {
             Button {
@@ -115,16 +169,54 @@ struct ContentView: View {
 }
 
 private struct Banner: View {
+    enum Style { case warning, info }
+
     let text: String
+    let style: Style
+    let dismiss: () -> Void
 
     var body: some View {
         HStack {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+            Image(systemName: style == .warning ? "exclamationmark.triangle.fill" : "info.circle.fill")
+                .foregroundStyle(style == .warning ? Color.yellow : Color.blue)
             Text(text).textSelection(.enabled)
             Spacer()
+            Button(action: dismiss) {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(.borderless)
         }
         .padding(8)
-        .background(.yellow.opacity(0.12))
+        .background((style == .warning ? Color.yellow : Color.blue).opacity(0.12))
+    }
+}
+
+private struct NewNameCell: View {
+    @Environment(ScanModel.self) private var model
+    let item: ScanItem
+
+    var body: some View {
+        if let proposal = model.proposals[item.url] {
+            if let name = model.newName(for: item) {
+                HStack(spacing: 6) {
+                    Toggle("", isOn: Binding(
+                        get: { model.proposals[item.url]?.include ?? false },
+                        set: { model.proposals[item.url]?.include = $0 }))
+                        .labelsHidden()
+                        .toggleStyle(.checkbox)
+                    Text(name)
+                        .foregroundStyle((model.confidence(for: item) ?? 0) >= Classifier.askThreshold
+                                         ? Color.primary : Color.orange)
+                        .help(name)
+                }
+            } else {
+                Text(proposal.error ?? "No match").foregroundStyle(.orange)
+            }
+        } else if model.isMatching, item.classification?.kind == .movie {
+            ProgressView().controlSize(.small)
+        } else {
+            Text("")
+        }
     }
 }
 
@@ -133,7 +225,12 @@ private struct StatusBar: View {
 
     var body: some View {
         HStack {
-            if model.isScanning {
+            if model.isMatching {
+                ProgressView(value: Double(model.progress.done),
+                             total: Double(max(model.progress.total, 1)))
+                    .frame(width: 160)
+                Text("Asking TMDB \(model.progress.done) of \(model.progress.total)…")
+            } else if model.isScanning {
                 ProgressView(value: Double(model.progress.done),
                              total: Double(max(model.progress.total, 1)))
                     .frame(width: 160)
@@ -153,7 +250,8 @@ private struct StatusBar: View {
         let items = model.items
         guard !items.isEmpty else { return "Ready" }
         let review = items.filter { $0.classification?.needsReview ?? true }.count
-        return "\(items.count) files · \(review) need review"
+        let checked = model.plannedOperations.count
+        return "\(items.count) files · \(review) need review · \(checked) renames planned"
     }
 }
 

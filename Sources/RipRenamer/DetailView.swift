@@ -2,11 +2,15 @@ import SwiftUI
 import RipRenamerCore
 
 struct DetailView: View {
+    @Environment(ScanModel.self) private var model
     let item: ScanItem?
 
     var body: some View {
         if let item {
             Form {
+                if model.proposals[item.url] != nil {
+                    MovieMatchSection(item: item)
+                }
                 Section("File") {
                     LabeledContent("Name", value: item.url.lastPathComponent)
                     LabeledContent("Folder", value: item.url.deletingLastPathComponent().path)
@@ -71,6 +75,51 @@ struct DetailView: View {
         } else {
             ContentUnavailableView("No Selection", systemImage: "film",
                                    description: Text("Select a file to see its tracks and chapters."))
+        }
+    }
+}
+
+private struct MovieMatchSection: View {
+    @Environment(ScanModel.self) private var model
+    let item: ScanItem
+
+    var body: some View {
+        Section("TMDB Match") {
+            if let error = model.proposals[item.url]?.error {
+                Text(error).foregroundStyle(.orange)
+            }
+            let candidates = model.proposals[item.url]?.candidates ?? []
+            if !candidates.isEmpty {
+                Picker("Movie", selection: Binding(
+                    get: { model.proposals[item.url]?.selectedID },
+                    set: { model.proposals[item.url]?.selectedID = $0 })) {
+                    ForEach(candidates) { candidate in
+                        Text(Format.candidate(candidate)).tag(Optional(candidate.id))
+                    }
+                }
+                if let selected = model.proposals[item.url]?.selected {
+                    Link("Open on TMDB", destination: URL(string: "https://www.themoviedb.org/movie/\(selected.id)")!)
+                }
+            }
+            TextField("Edition", text: Binding(
+                get: { model.proposals[item.url]?.edition ?? "" },
+                set: { model.proposals[item.url]?.edition = $0 }),
+                prompt: Text("e.g. Extended, Directors.Cut"))
+            Toggle("Rename on Apply", isOn: Binding(
+                get: { model.proposals[item.url]?.include ?? false },
+                set: { model.proposals[item.url]?.include = $0 }))
+            if let name = model.newName(for: item) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("New name").font(.caption).foregroundStyle(.secondary)
+                    ForEach(model.operations(for: item)) { operation in
+                        Text(operation.destination.deletingLastPathComponent().lastPathComponent + "/\n"
+                             + operation.destination.lastPathComponent)
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                }
+                .help(name)
+            }
         }
     }
 }

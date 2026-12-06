@@ -24,9 +24,24 @@ struct SettingsView: View {
                 Section {
                     SecureField("TMDB API key", text: $settings.tmdbKey)
                 } header: {
-                    Text("TMDB")
+                    Text("TMDB (movies)")
                 } footer: {
-                    Text("Free key for personal use at themoviedb.org → Settings → API. Stored in your Keychain. Used from phase 2 on.")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("API key or API Read Access Token from themoviedb.org → Settings → API. Stored in your Keychain.")
+                        Text(TMDB.attribution)
+                        Link("themoviedb.org", destination: TMDB.website)
+                    }
+                }
+                Section {
+                    SecureField("TheTVDB API key", text: $settings.tvdbKey)
+                } header: {
+                    Text("TheTVDB (series)")
+                } footer: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Free project key from thetvdb.com. Stored in your Keychain. Used for series from phase 3 on.")
+                        Text(TheTVDB.attribution)
+                        Link("thetvdb.com", destination: TheTVDB.website)
+                    }
                 }
                 Section {
                     TextField("ffprobe path", text: $settings.ffprobePath, prompt: Text("Automatic"))
@@ -39,7 +54,7 @@ struct SettingsView: View {
             .formStyle(.grouped)
             .tabItem { Label("Services", systemImage: "network") }
         }
-        .frame(width: 560, height: 420)
+        .frame(width: 580, height: 520)
     }
 }
 
