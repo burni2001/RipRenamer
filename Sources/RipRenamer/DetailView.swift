@@ -171,7 +171,8 @@ private struct EpisodeMatchSection: View {
             if group != nil {
                 DisclosureGroup("Compare with TheTVDB still") {
                     FrameComparisonView(item: item,
-                                        episode: group?.episodes.first { $0.id == proposal?.episodeID })
+                                        episode: group?.episodes.first { $0.id == proposal?.episodeID },
+                                        evidence: group?.images[item.url.path])
                 }
             }
             Toggle("Rename on Apply", isOn: Binding(

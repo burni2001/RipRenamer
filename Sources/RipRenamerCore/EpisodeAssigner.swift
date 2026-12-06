@@ -33,8 +33,8 @@ public struct EpisodeAssignment: Sendable, Equatable {
 /// - optionally, how well frames from the file match TheTVDB's episode stills.
 /// The best overall assignment is found at once, so one special on a disc does not shift every later episode.
 public enum EpisodeAssigner {
-    /// Allowed difference between file length and TheTVDB runtime.
-    public static let runtimeTolerance: Double = 8
+    /// Minutes a file may differ from the listed runtime and still count as a clear fit.
+    public static let runtimeTolerance: Double = 3
     /// Specials aired this close to the season are offered as candidates for its discs.
     public static let specialWindowDays: Double = 200
 
@@ -114,7 +114,7 @@ public enum EpisodeAssigner {
             }
             if part.runtime == 0, let runtime = episode.runtime {
                 confidence = min(confidence, 0.4)
-                notes.append("Length \(Int((file.duration / 60).rounded())) min, TheTVDB says \(runtime) min")
+                notes.append("Length \(Int((file.duration / 60).rounded())) min, listed runtime \(runtime) min")
             }
             if episode.season == 0 { notes.append("Special") }
             result[file.id] = EpisodeAssignment(episode: episode, confidence: confidence, notes: notes)
@@ -133,8 +133,8 @@ public enum EpisodeAssigner {
     static func runtimeScore(file: EpisodeFile, episode: EpisodeInfo) -> Double {
         guard let runtime = episode.runtime, runtime > 0, file.duration > 0 else { return 0.6 }
         let diff = abs(file.duration / 60 - Double(runtime))
-        if diff <= 3 { return 1 }
-        if diff <= runtimeTolerance { return 0.6 }
+        if diff <= runtimeTolerance { return 1 }
+        if diff <= runtimeTolerance * 2 { return 0.3 }
         return 0
     }
 

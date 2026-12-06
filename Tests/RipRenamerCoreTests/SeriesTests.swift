@@ -294,3 +294,46 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
         #expect(name == "Scrubs.2001.S01E12.German.DL.576p.DVD.REMUX.MPEG4.AC3.2.0-boe")
     }
 }
+
+@Suite struct RuntimeTests {
+    @Test func toleranceIsThreeMinutes() {
+        let episode = EpisodeInfo(id: 1, season: 1, number: 1, runtime: 45)
+        func score(_ minutes: Double) -> Double {
+            EpisodeAssigner.runtimeScore(file: EpisodeFile(id: "a", disc: 1, titleIndex: 0, duration: minutes * 60),
+                                         episode: episode)
+        }
+        #expect(score(47.5) == 1)
+        #expect(score(42.2) == 1)
+        #expect(score(49.5) == 0.3)
+        #expect(score(53) == 0)
+    }
+
+    @Test func tmdbRuntimesReplaceTheTVDBs() throws {
+        let json = #"{"episodes":[{"season_number":1,"episode_number":1,"runtime":44,"air_date":"2005-03-26"},{"season_number":1,"episode_number":2,"runtime":null},{"season_number":0,"episode_number":7,"runtime":60,"air_date":"2005-12-25"}]}"#
+        var runtimes = TMDBRuntimes()
+        runtimes.merge(try JSONDecoder().decode(TMDBClient.SeasonDetails.self, from: Data(json.utf8)))
+        let episodes = runtimes.apply(to: [
+            EpisodeInfo(id: 1, season: 1, number: 1, runtime: 45),
+            EpisodeInfo(id: 2, season: 1, number: 2, runtime: 45),
+            EpisodeInfo(id: 3, season: 0, number: 2, runtime: 45, aired: "2005-12-25"),
+        ])
+        #expect(episodes.map(\.runtime) == [44, 45, 60])
+    }
+
+    @Test func findResult() throws {
+        let json = #"{"movie_results":[],"tv_results":[{"id":57243,"name":"Doctor Who"}]}"#
+        #expect(try JSONDecoder().decode(TMDBClient.FindResult.self, from: Data(json.utf8)).tv_results.first?.id == 57243)
+    }
+}
+
+@Suite struct FrameWindowTests {
+    @Test func skipsRecapAndTrailer() {
+        let window = FrameExtractor.window(duration: 45 * 60)
+        #expect(window.start == 60)
+        #expect(window.length == TimeInterval(45 * 60 - 210))
+    }
+
+    @Test func shortFilesWhole() {
+        #expect(FrameExtractor.window(duration: 5 * 60).length == nil)
+    }
+}

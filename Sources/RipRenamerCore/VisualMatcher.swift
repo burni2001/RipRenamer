@@ -4,30 +4,33 @@ import Vision
 
 /// Compares video frames with episode stills using the image feature prints of the Vision framework.
 public enum VisualMatcher {
-    /// For each file: the smallest feature-print distance between any of its frames and each episode still.
-    /// Smaller is more similar. Runs on a background thread; can take a few seconds per season.
-    public static func distances(frames: [String: [URL]], stills: [Int: URL]) async -> [String: [Int: Double]] {
+    /// For each episode still: the frame of the file that looks most like it, and how close it is
+    /// (feature-print distance, smaller is more similar). Frames are compared on all cores.
+    public static func bestMatches(frames: [URL], stills: [Int: URL]) async -> [Int: FrameMatch] {
         await Task.detached(priority: .userInitiated) {
             let stillPrints = stills.compactMapValues { featurePrint($0) }
-            var result: [String: [Int: Double]] = [:]
-            for (fileID, frameURLs) in frames {
-                let framePrints = frameURLs.compactMap { featurePrint($0) }
-                guard !framePrints.isEmpty else { continue }
-                var row: [Int: Double] = [:]
+            guard !stillPrints.isEmpty, !frames.isEmpty else { return [:] }
+            let box = Box()
+            DispatchQueue.concurrentPerform(iterations: frames.count) { index in
+                guard let framePrint = featurePrint(frames[index]) else { return }
+                var local: [Int: Double] = [:]
                 for (episodeID, still) in stillPrints {
-                    var best = Double.greatestFiniteMagnitude
-                    for frame in framePrints {
-                        var distance: Float = 0
-                        if (try? frame.computeDistance(&distance, to: still)) != nil {
-                            best = min(best, Double(distance))
-                        }
-                    }
-                    if best < .greatestFiniteMagnitude { row[episodeID] = best }
+                    var distance: Float = 0
+                    if (try? framePrint.computeDistance(&distance, to: still)) != nil { local[episodeID] = Double(distance) }
                 }
-                result[fileID] = row
+                box.lock.lock()
+                for (episodeID, distance) in local where distance < (box.best[episodeID]?.distance ?? .infinity) {
+                    box.best[episodeID] = FrameMatch(distance: distance, frame: frames[index])
+                }
+                box.lock.unlock()
             }
-            return result
+            return box.best
         }.value
+    }
+
+    private final class Box: @unchecked Sendable {
+        let lock = NSLock()
+        var best: [Int: FrameMatch] = [:]
     }
 
     static func featurePrint(_ url: URL) -> VNFeaturePrintObservation? {
@@ -42,6 +45,17 @@ public enum VisualMatcher {
     }
 }
 #endif
+
+/// The frame of a file closest to one episode still.
+public struct FrameMatch: Sendable, Equatable {
+    public var distance: Double
+    public var frame: URL
+
+    public init(distance: Double, frame: URL) {
+        self.distance = distance
+        self.frame = frame
+    }
+}
 
 /// Turns raw distances into 0...1 similarities per file, plus how clearly the best still wins.
 public enum ImageEvidence {

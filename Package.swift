@@ -18,6 +18,11 @@ let package = Package(
             dependencies: ["RipRenamerCore"],
             path: "Sources/RipRenamer"
         ),
+        .executableTarget(
+            name: "ripmatch",
+            dependencies: ["RipRenamerCore"],
+            path: "Sources/ripmatch"
+        ),
         .testTarget(
             name: "RipRenamerCoreTests",
             dependencies: ["RipRenamerCore"],

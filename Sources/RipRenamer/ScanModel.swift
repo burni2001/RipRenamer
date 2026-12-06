@@ -64,8 +64,8 @@ final class ScanModel {
     var statusText: String?
     /// Groups waiting for the user to pick the series, shown one after another as a sheet.
     var pendingSeriesChoices: [String] = []
-    /// Still frames per file, for comparing with TheTVDB stills by eye.
-    var frames: [URL: [URL]] = [:]
+    /// Per file and episode: the frame of the file closest to TheTVDB's still, for checking by eye.
+    var bestFrames: [URL: [Int: FrameMatch]] = [:]
     let stillCache = StillCache()
     var lastScannedFolder: String?
     var canUndo = false
@@ -250,6 +250,15 @@ final class ScanModel {
             group.episodes = try await database.episodes(seriesID: series.id, order: settings.episodeOrder,
                                                          language: group.language)
             group.error = nil
+            // TMDB's runtimes are closer to the real files; numbering only matches in aired order.
+            if !settings.tmdbKey.isEmpty, settings.episodeOrder == .aired {
+                statusText = "Loading episode lengths from TMDB…"
+                if let runtimes = try? await TMDBClient(key: settings.tmdbKey)
+                    .runtimes(tvdbID: series.id, seasons: [group.season, 0]) {
+                    group.episodes = runtimes.apply(to: group.episodes)
+                }
+                statusText = nil
+            }
         } catch {
             group.episodes = []
             group.error = error.localizedDescription
@@ -268,24 +277,27 @@ final class ScanModel {
         let extractor = FrameExtractor(ffmpeg: ffmpeg)
         let members = episodeItems.filter { ScanModel.groupKey(for: $0) == groupKey }
 
-        var frameSets: [String: [URL]] = [:]
-        for (index, item) in members.enumerated() {
-            statusText = "Reading frames \(index + 1) of \(members.count)…"
-            let urls = await extractor.frames(for: item.url, duration: item.info?.duration ?? 0)
-            frames[item.url] = urls
-            frameSets[item.url.path] = urls
-        }
-
         let candidates = EpisodeAssigner.candidates(season: group.season, episodes: group.episodes)
         var stills: [Int: URL] = [:]
         for (index, episode) in candidates.enumerated() {
             statusText = "Loading TheTVDB stills \(index + 1) of \(candidates.count)…"
             if let url = await stillCache.still(for: episode) { stills[episode.id] = url }
         }
+        guard !stills.isEmpty else {
+            statusText = nil
+            return
+        }
 
         #if canImport(Vision)
-        statusText = "Comparing frames with stills…"
-        let distances = await VisualMatcher.distances(frames: frameSets, stills: stills)
+        var distances: [String: [Int: Double]] = [:]
+        for (index, item) in members.enumerated() {
+            statusText = "Reading key frames of file \(index + 1) of \(members.count)…"
+            let keyframes = await extractor.keyframes(for: item.url, duration: item.info?.duration ?? 0)
+            statusText = "Comparing file \(index + 1) of \(members.count) with TheTVDB stills…"
+            let matches = await VisualMatcher.bestMatches(frames: keyframes, stills: stills)
+            bestFrames[item.url] = matches
+            distances[item.url.path] = matches.mapValues(\.distance)
+        }
         seriesGroups[groupKey]?.images = ImageEvidence.evaluate(distances)
         #endif
         statusText = nil

@@ -97,33 +97,37 @@ private struct CandidateRow: View {
     }
 }
 
-/// Frames from the file next to TheTVDB's still of the chosen episode, to check the match by eye.
+/// TheTVDB's still of the chosen episode next to the frame of the file that looks most like it.
 struct FrameComparisonView: View {
     @Environment(ScanModel.self) private var model
     let item: ScanItem
     let episode: EpisodeInfo?
+    let evidence: ImageEvidence.FileEvidence?
 
     var body: some View {
-        let frames = model.frames[item.url] ?? []
         VStack(alignment: .leading, spacing: 8) {
-            Text("TheTVDB still").font(.caption).foregroundStyle(.secondary)
-            if let episode, episode.imageURL != nil {
-                LocalOrRemoteImage(local: model.stillCache.localURL(for: episode), remote: episode.imageURL)
-                    .frame(maxWidth: .infinity, maxHeight: 140)
-            } else {
-                Text("No still for this episode").font(.caption).foregroundStyle(.tertiary)
-            }
-            Text("Frames from the file").font(.caption).foregroundStyle(.secondary)
-            if frames.isEmpty {
-                Text("No frames yet. They are read during Match when frame comparison is on in Settings.")
-                    .font(.caption).foregroundStyle(.tertiary)
-            } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 4)], spacing: 4) {
-                    ForEach(frames, id: \.self) { url in
-                        LocalOrRemoteImage(local: url, remote: nil)
-                            .frame(height: 56)
-                    }
+            if let episode {
+                Text("TheTVDB still of \(episode.code)").font(.caption).foregroundStyle(.secondary)
+                if episode.imageURL != nil {
+                    LocalOrRemoteImage(local: model.stillCache.localURL(for: episode), remote: episode.imageURL)
+                        .frame(maxWidth: .infinity, maxHeight: 150)
+                } else {
+                    Text("TheTVDB has no still for this episode").font(.caption).foregroundStyle(.tertiary)
                 }
+                Text("Closest frame in the file").font(.caption).foregroundStyle(.secondary)
+                if let match = model.bestFrames[item.url]?[episode.id] {
+                    LocalOrRemoteImage(local: match.frame, remote: nil)
+                        .frame(maxWidth: .infinity, maxHeight: 150)
+                    if let similarity = evidence?.similarity[episode.id] {
+                        Text("Similarity \(Int(similarity * 100)) % compared with the other episodes")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("Not compared yet. Frames are compared during Match when this is on in Settings.")
+                        .font(.caption).foregroundStyle(.tertiary)
+                }
+            } else {
+                Text("Pick an episode to compare.").font(.caption).foregroundStyle(.tertiary)
             }
         }
     }

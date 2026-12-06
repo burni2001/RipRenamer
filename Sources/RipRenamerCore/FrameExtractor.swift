@@ -1,6 +1,6 @@
 import Foundation
 
-/// Pulls a few still frames out of a video with ffmpeg, for comparing with episode stills.
+/// Pulls key frames out of a video with ffmpeg, for comparing with episode stills.
 public struct FrameExtractor: Sendable {
     public let ffmpeg: URL
     public let cacheFolder: URL
@@ -23,32 +23,38 @@ public struct FrameExtractor: Sendable {
         return candidates.first { fileManager.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
     }
 
-    /// Times (seconds) to grab: evenly between 8 % and 85 % of the length, skipping intro and credits.
-    public static func positions(duration: TimeInterval, count: Int) -> [TimeInterval] {
-        guard duration > 0, count > 0 else { return [] }
-        let start = duration * 0.08
-        let end = duration * 0.85
-        guard count > 1 else { return [(start + end) / 2] }
-        return (0..<count).map { start + (end - start) * Double($0) / Double(count - 1) }
+    /// Every key frame (at most one per `spacing` seconds), skipping the first minute and the last
+    /// two and a half ("previously" recaps and "next time" trailers show other episodes).
+    /// Only key frames are decoded, so this is fast. Cached per file; 320 px wide, correct aspect for anamorphic DVDs.
+    public func keyframes(for file: URL, duration: TimeInterval, spacing: Double = 2) async -> [URL] {
+        let folder = cacheFolder.appendingPathComponent(FrameExtractor.cacheKey(for: file) + "-k", isDirectory: true)
+        let done = folder.appendingPathComponent(".done")
+        let fileManager = FileManager.default
+        if !fileManager.fileExists(atPath: done.path) {
+            try? fileManager.removeItem(at: folder)
+            try? fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+            let (start, length) = FrameExtractor.window(duration: duration)
+            var args = ["-v", "error", "-y", "-skip_frame", "nokey"]
+            if start > 0 { args += ["-ss", String(format: "%.2f", start)] }
+            args += ["-i", file.path]
+            if let length { args += ["-t", String(format: "%.2f", length)] }
+            args += ["-an", "-sn",
+                     "-vf", "select='isnan(prev_selected_t)+gte(t-prev_selected_t,\(spacing))',"
+                         + "scale=trunc(ih*dar/2)*2:ih,setsar=1,scale=320:-2",
+                     "-fps_mode", "vfr", "-q:v", "5",
+                     folder.appendingPathComponent("k%05d.jpg").path]
+            if (try? await ProcessRunner.run(ffmpeg, arguments: args)) != nil {
+                fileManager.createFile(atPath: done.path, contents: Data())
+            }
+        }
+        let names = (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? []
+        return names.filter { $0.hasSuffix(".jpg") }.sorted().map { folder.appendingPathComponent($0) }
     }
 
-    /// Returns JPEG frames (cached per file), 480 px wide with the correct aspect for anamorphic DVDs.
-    public func frames(for file: URL, duration: TimeInterval, count: Int = 16) async -> [URL] {
-        let folder = cacheFolder.appendingPathComponent(FrameExtractor.cacheKey(for: file), isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var result: [URL] = []
-        for (index, time) in FrameExtractor.positions(duration: duration, count: count).enumerated() {
-            let output = folder.appendingPathComponent(String(format: "frame-%02d.jpg", index))
-            if !FileManager.default.fileExists(atPath: output.path) {
-                let args = ["-v", "error", "-y", "-ss", String(format: "%.2f", time), "-i", file.path,
-                            "-frames:v", "1",
-                            "-vf", "scale=trunc(ih*dar/2)*2:ih,setsar=1,scale=480:-2",
-                            "-q:v", "4", output.path]
-                _ = try? await ProcessRunner.run(ffmpeg, arguments: args)
-            }
-            if FileManager.default.fileExists(atPath: output.path) { result.append(output) }
-        }
-        return result
+    /// Start and length of the part of the file to search.
+    static func window(duration: TimeInterval) -> (start: TimeInterval, length: TimeInterval?) {
+        guard duration > 10 * 60 else { return (0, nil) }
+        return (60, duration - 60 - 150)
     }
 
     /// Stable key from path, size and modification date, so a replaced file gets new frames.
