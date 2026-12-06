@@ -15,7 +15,9 @@ Phase 3 of 5: movies (TMDB) and episodes (TheTVDB) are matched and renamed.
 - Movies: looks up each movie on TMDB (title, year, runtime), lets you pick another match or set an edition, and renames it to `<scene name> [tmdbid-N]/<scene name>.mkv` inside the scanned folder. Matching subtitle files move along.
 - Every run is logged in `~/Library/Application Support/RipRenamer/Journal` and can be undone. Existing files are never overwritten.
 
-- Episodes: finds the series on TheTVDB (the choice is remembered per series), numbers the files of each season in disc order (disc 1 starts with episode 1, every later disc continues), checks the length against TheTVDB, and renames them in place to e.g. `Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-boe.mkv`. Episode titles are German when the rip has German audio.
+- Episodes: finds the series on TheTVDB. When several series share a name (Doctor Who 1963, 2005, 2023), the app asks and shows posters, years and networks; series that already have a folder in your library (e.g. `Doctor Who (2005)`) are listed first or picked directly. The choice is remembered.
+- Episode numbers are found by weighing three kinds of evidence at once: disc order (only a hint), length against TheTVDB's runtime, and frames from the file compared with TheTVDB's episode stills. A special on a disc or titles in the wrong order don't shift the other episodes. Files are renamed in place to e.g. `Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-boe.mkv`. Episode titles are German when the rip has German audio.
+- The details pane shows the file's frames next to TheTVDB's still, to check a match by eye. Frame comparison needs `ffmpeg` next to `ffprobe` and can be turned off in Settings.
 - Right-click a file to treat it as movie, episode or ignore it.
 
 Moving into the library folders (phase 4) follows.

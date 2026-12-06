@@ -49,6 +49,7 @@ struct SettingsView: View {
                             Text(order.title).tag(order)
                         }
                     }
+                    Toggle("Compare frames with TheTVDB episode stills", isOn: $settings.compareStills)
                     if !settings.seriesChoices.isEmpty {
                         LabeledContent("Remembered series", value: "\(settings.seriesChoices.count)")
                         Button("Forget Series Choices") { settings.seriesChoices = [:] }
@@ -56,7 +57,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Series")
                 } footer: {
-                    Text("Use the same order as the series in Jellyfin (Edit Metadata → Display Order).")
+                    Text("Use the same order as the series in Jellyfin (Edit Metadata → Display Order). Comparing stills needs ffmpeg and takes about a minute per season.")
                 }
                 Section {
                     TextField("ffprobe path", text: $settings.ffprobePath, prompt: Text("Automatic"))

@@ -168,6 +168,12 @@ private struct EpisodeMatchSection: View {
             ForEach(proposal?.notes ?? [], id: \.self) { note in
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }
+            if group != nil {
+                DisclosureGroup("Compare with TheTVDB still") {
+                    FrameComparisonView(item: item,
+                                        episode: group?.episodes.first { $0.id == proposal?.episodeID })
+                }
+            }
             Toggle("Rename on Apply", isOn: Binding(
                 get: { model.isIncluded(item) },
                 set: { model.setIncluded($0, for: item) }))

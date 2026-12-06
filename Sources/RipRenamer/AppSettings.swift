@@ -11,6 +11,7 @@ final class AppSettings {
     var movieFolders: [String] { didSet { defaults.set(movieFolders, forKey: Keys.movies) } }
     var seriesFolders: [String] { didSet { defaults.set(seriesFolders, forKey: Keys.series) } }
     var ffprobePath: String { didSet { defaults.set(ffprobePath, forKey: Keys.ffprobe) } }
+    var compareStills: Bool { didSet { defaults.set(compareStills, forKey: Keys.compareStills) } }
     var episodeOrder: EpisodeOrder { didSet { defaults.set(episodeOrder.rawValue, forKey: Keys.order) } }
     /// TheTVDB series the user picked per search text, e.g. "doctor who" → 78804.
     var seriesChoices: [String: Int] { didSet { defaults.set(seriesChoices, forKey: Keys.seriesChoices) } }
@@ -29,6 +30,7 @@ final class AppSettings {
         seriesFolders = defaults.stringArray(forKey: Keys.series)
             ?? ["/Volumes/Medien/Serien", "/Volumes/Medien3/Serien"]
         ffprobePath = defaults.string(forKey: Keys.ffprobe) ?? ""
+        compareStills = defaults.object(forKey: Keys.compareStills) as? Bool ?? true
         episodeOrder = EpisodeOrder(rawValue: defaults.string(forKey: Keys.order) ?? "") ?? .aired
         seriesChoices = defaults.dictionary(forKey: Keys.seriesChoices) as? [String: Int] ?? [:]
         tmdbKey = Keychain.load(account: Keys.tmdbAccount) ?? ""
@@ -41,6 +43,7 @@ final class AppSettings {
         static let series = "seriesFolders"
         static let ffprobe = "ffprobePath"
         static let order = "episodeOrder"
+        static let compareStills = "compareStills"
         static let seriesChoices = "seriesChoices"
         static let tmdbAccount = "tmdb-api-key"
         static let tvdbAccount = "tvdb-api-key"

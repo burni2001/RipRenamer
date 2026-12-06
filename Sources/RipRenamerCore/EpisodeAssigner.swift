@@ -27,76 +27,252 @@ public struct EpisodeAssignment: Sendable, Equatable {
     }
 }
 
-/// Assigns episode numbers to the files of one season in disc order:
-/// disc 1 starts with episode 1, every later disc continues where the previous one ended.
+/// Assigns episodes to the files of one season by weighing three kinds of evidence:
+/// - disc order (disc 1 starts with episode 1, later discs continue), only a hint,
+/// - length against TheTVDB's runtime,
+/// - optionally, how well frames from the file match TheTVDB's episode stills.
+/// The best overall assignment is found at once, so one special on a disc does not shift every later episode.
 public enum EpisodeAssigner {
     /// Allowed difference between file length and TheTVDB runtime.
     public static let runtimeTolerance: Double = 8
+    /// Specials aired this close to the season are offered as candidates for its discs.
+    public static let specialWindowDays: Double = 200
 
-    public static func assign(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo]) -> [String: EpisodeAssignment] {
+    public static func assign(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
+                              images: [String: ImageEvidence.FileEvidence] = [:]) -> [String: EpisodeAssignment] {
         var result: [String: EpisodeAssignment] = [:]
-        let seasonEpisodes = episodes.filter { $0.season == season }.sorted { $0.number < $1.number }
+        let seasonEpisodes = episodes.filter { $0.season == season && season != 0 }.sorted { $0.number < $1.number }
 
-        if season == 0 {
-            // Specials are not in disc order on TheTVDB: let the user pick.
+        if season == 0 || seasonEpisodes.isEmpty {
+            let note = season == 0 ? "Specials disc: pick the special by hand"
+                                   : "TheTVDB lists no episodes for season \(season)"
             for file in files {
-                result[file.id] = EpisodeAssignment(episode: nil, confidence: 0,
-                                                    notes: ["Specials disc: pick the special by hand"])
-            }
-            return result
-        }
-        guard !seasonEpisodes.isEmpty else {
-            for file in files {
-                result[file.id] = EpisodeAssignment(episode: nil, confidence: 0,
-                                                    notes: ["TheTVDB lists no episodes for season \(season)"])
+                result[file.id] = EpisodeAssignment(episode: nil, confidence: 0, notes: [note])
             }
             return result
         }
 
+        let specials = nearbySpecials(episodes: episodes, season: seasonEpisodes)
+        let candidates = seasonEpisodes + specials
+        let (expected, guessed) = expectedPositions(files: files)
+        let ordered = files.sorted { order($0) < order($1) }
+
+        // Score every file against every candidate.
+        var scores: [[Double]] = []
+        var parts: [[(order: Double, runtime: Double, image: Double?)]] = []
+        for file in ordered {
+            var row: [Double] = []
+            var partRow: [(order: Double, runtime: Double, image: Double?)] = []
+            let evidence = images[file.id]
+            for (index, episode) in candidates.enumerated() {
+                let orderScore: Double
+                if index < seasonEpisodes.count {
+                    let position = Double(expected[file.id] ?? 0)
+                    orderScore = exp(-abs(Double(index) - position) / 1.5)
+                } else {
+                    orderScore = 0.2 // a special can sit anywhere on a disc
+                }
+                let runtime = runtimeScore(file: file, episode: episode)
+                let image = evidence?.similarity[episode.id]
+                row.append(combine(order: orderScore, runtime: runtime, image: image, strength: evidence?.strength ?? 0))
+                partRow.append((orderScore, runtime, image))
+            }
+            scores.append(row)
+            parts.append(partRow)
+        }
+
+        let assignment = Hungarian.maximize(scores)
+        for (fileIndex, file) in ordered.enumerated() {
+            guard let episodeIndex = assignment[fileIndex] else {
+                result[file.id] = EpisodeAssignment(episode: nil, confidence: 0,
+                                                    notes: ["More files than episodes in season \(season)"])
+                continue
+            }
+            let episode = candidates[episodeIndex]
+            let score = scores[fileIndex][episodeIndex]
+            let runnerUp = scores[fileIndex].enumerated()
+                .filter { $0.offset != episodeIndex }.map(\.element).max() ?? 0
+            let part = parts[fileIndex][episodeIndex]
+
+            var confidence = min(1, score)
+            var notes = ["Disc \(file.disc.map(String.init) ?? "?"), title \(file.titleIndex.map(String.init) ?? "?") → \(episode.code)"]
+            if score - runnerUp < 0.1 {
+                confidence = min(confidence, 0.6)
+                notes.append("Another episode fits almost as well")
+            }
+            if let image = part.image, let strength = images[file.id]?.strength {
+                if image >= 0.99 && strength >= 0.3 {
+                    notes.append("Frames match this episode's still on TheTVDB")
+                } else if image < 0.5 {
+                    notes.append("Frames don't look like this episode's still")
+                }
+            } else {
+                if guessed.contains(file.id) {
+                    confidence = min(confidence, 0.5)
+                    notes.append("Earlier discs are missing, so the position is a guess")
+                }
+            }
+            if part.runtime == 0, let runtime = episode.runtime {
+                confidence = min(confidence, 0.4)
+                notes.append("Length \(Int((file.duration / 60).rounded())) min, TheTVDB says \(runtime) min")
+            }
+            if episode.season == 0 { notes.append("Special") }
+            result[file.id] = EpisodeAssignment(episode: episode, confidence: confidence, notes: notes)
+        }
+        return result
+    }
+
+    /// Weights: images count only as much as they clearly point to one episode.
+    static func combine(order: Double, runtime: Double, image: Double?, strength: Double) -> Double {
+        guard let image else { return order * 0.6 + runtime * 0.4 }
+        let imageWeight = 0.6 * strength
+        let rest = 1 - imageWeight
+        return image * imageWeight + order * rest * 0.6 + runtime * rest * 0.4
+    }
+
+    static func runtimeScore(file: EpisodeFile, episode: EpisodeInfo) -> Double {
+        guard let runtime = episode.runtime, runtime > 0, file.duration > 0 else { return 0.6 }
+        let diff = abs(file.duration / 60 - Double(runtime))
+        if diff <= 3 { return 1 }
+        if diff <= runtimeTolerance { return 0.6 }
+        return 0
+    }
+
+    static func order(_ file: EpisodeFile) -> (Int, Int, String) {
+        (file.disc ?? 1, file.titleIndex ?? 0, file.id)
+    }
+
+    /// Where each file would sit if discs held the episodes in order. Also returns files whose
+    /// position is a guess because earlier discs are not in the folder.
+    static func expectedPositions(files: [EpisodeFile]) -> ([String: Int], Set<String>) {
+        // Titles with an unusual length (a special, a double episode) don't take a regular slot.
+        let lengths = files.map(\.duration).sorted()
+        let median = lengths.isEmpty ? 0 : lengths[lengths.count / 2]
+        func isOutlier(_ file: EpisodeFile) -> Bool {
+            median > 0 && files.count >= 3 && (file.duration > median * 1.4 || file.duration < median * 0.6)
+        }
         let byDisc = Dictionary(grouping: files) { $0.disc ?? 1 }
         let discs = byDisc.keys.sorted()
-        let filesPerDisc = Double(files.count) / Double(max(discs.count, 1))
-
-        var nextIndex = 0
-        var previousDisc: Int?
-        var guessed = false
+        let regular = files.filter { !isOutlier($0) }.count
+        let filesPerDisc = Double(regular) / Double(max(discs.count, 1))
+        var positions: [String: Int] = [:]
+        var guessed = Set<String>()
+        var next = 0
+        var previous: Int?
+        var guessing = false
         for disc in discs {
-            let missingBefore = disc - ((previousDisc ?? 0) + 1)
-            if missingBefore > 0 {
-                // Discs before this one are not in the folder: estimate where it starts.
-                nextIndex += Int((Double(missingBefore) * filesPerDisc).rounded())
-                guessed = true
+            let missing = disc - ((previous ?? 0) + 1)
+            if missing > 0 {
+                next += Int((Double(missing) * filesPerDisc).rounded())
+                guessing = true
             }
-            let discFiles = byDisc[disc]!.sorted {
-                ($0.titleIndex ?? 0, $0.id) < ($1.titleIndex ?? 0, $1.id)
+            for file in byDisc[disc]!.sorted(by: { order($0) < order($1) }) {
+                positions[file.id] = next
+                if guessing { guessed.insert(file.id) }
+                if !isOutlier(file) { next += 1 }
             }
-            for file in discFiles {
-                guard nextIndex < seasonEpisodes.count else {
-                    result[file.id] = EpisodeAssignment(episode: nil, confidence: 0,
-                                                        notes: ["More files than episodes in season \(season)"])
-                    continue
-                }
-                let episode = seasonEpisodes[nextIndex]
-                nextIndex += 1
+            previous = disc
+        }
+        return (positions, guessed)
+    }
 
-                var confidence = 0.9
-                var notes = ["Disc \(disc), title \(file.titleIndex.map(String.init) ?? "?") → \(episode.code)"]
-                if guessed {
-                    confidence = min(confidence, 0.5)
-                    notes.append("Earlier discs are missing, so the start is a guess")
-                }
-                if let runtime = episode.runtime, runtime > 0 {
-                    let minutes = file.duration / 60
-                    if abs(minutes - Double(runtime)) > runtimeTolerance {
-                        confidence = min(confidence, 0.4)
-                        notes.append("Length \(Int(minutes.rounded())) min, TheTVDB says \(runtime) min")
-                    }
-                } else {
-                    confidence = min(confidence, 0.8)
-                }
-                result[file.id] = EpisodeAssignment(episode: episode, confidence: confidence, notes: notes)
+    /// Season episodes plus nearby specials: everything a file of this season could be.
+    public static func candidates(season: Int, episodes: [EpisodeInfo]) -> [EpisodeInfo] {
+        let seasonEpisodes = episodes.filter { $0.season == season && season != 0 }
+        return seasonEpisodes + nearbySpecials(episodes: episodes, season: seasonEpisodes)
+    }
+
+    /// Specials (season 0) that aired shortly before, during or after the season.
+    static func nearbySpecials(episodes: [EpisodeInfo], season: [EpisodeInfo]) -> [EpisodeInfo] {
+        let dates = season.compactMap { day($0.aired) }
+        guard let first = dates.min(), let last = dates.max() else { return [] }
+        return episodes.filter { episode in
+            guard episode.season == 0, let aired = day(episode.aired) else { return false }
+            return aired >= first - specialWindowDays && aired <= last + specialWindowDays
+        }
+    }
+
+    /// Days since 1970 for "yyyy-mm-dd".
+    static func day(_ text: String?) -> Double? {
+        guard let text, text.count >= 10 else { return nil }
+        let parts = text.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        var components = DateComponents()
+        components.year = parts[0]
+        components.month = parts[1]
+        components.day = parts[2]
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar.date(from: components).map { $0.timeIntervalSince1970 / 86_400 }
+    }
+}
+
+/// Hungarian algorithm for the best one-to-one assignment of rows (files) to columns (episodes).
+enum Hungarian {
+    /// Returns, per row, the assigned column (nil when there are more rows than columns).
+    static func maximize(_ scores: [[Double]]) -> [Int?] {
+        let rows = scores.count
+        guard rows > 0, let columns = scores.first?.count, columns > 0 else {
+            return Array(repeating: nil, count: rows)
+        }
+        let size = max(rows, columns)
+        let top = scores.flatMap { $0 }.max() ?? 0
+        // Square cost matrix; padding cells cost the most, so they are used only when needed.
+        var cost = Array(repeating: Array(repeating: top + 1, count: size + 1), count: size + 1)
+        for row in 0..<rows {
+            for column in 0..<columns {
+                cost[row + 1][column + 1] = top - scores[row][column]
             }
-            previousDisc = disc
+        }
+
+        var u = Array(repeating: 0.0, count: size + 1)
+        var v = Array(repeating: 0.0, count: size + 1)
+        var match = Array(repeating: 0, count: size + 1) // column -> row
+        var way = Array(repeating: 0, count: size + 1)
+        for row in 1...size {
+            match[0] = row
+            var column0 = 0
+            var minimum = Array(repeating: Double.infinity, count: size + 1)
+            var used = Array(repeating: false, count: size + 1)
+            repeat {
+                used[column0] = true
+                let row0 = match[column0]
+                var delta = Double.infinity
+                var column1 = 0
+                for column in 1...size where !used[column] {
+                    let current = cost[row0][column] - u[row0] - v[column]
+                    if current < minimum[column] {
+                        minimum[column] = current
+                        way[column] = column0
+                    }
+                    if minimum[column] < delta {
+                        delta = minimum[column]
+                        column1 = column
+                    }
+                }
+                for column in 0...size {
+                    if used[column] {
+                        u[match[column]] += delta
+                        v[column] -= delta
+                    } else {
+                        minimum[column] -= delta
+                    }
+                }
+                column0 = column1
+            } while match[column0] != 0
+            repeat {
+                let column1 = way[column0]
+                match[column0] = match[column1]
+                column0 = column1
+            } while column0 != 0
+        }
+
+        var result = Array<Int?>(repeating: nil, count: rows)
+        for column in 1...size {
+            let row = match[column] - 1
+            if row >= 0, row < rows, column - 1 < columns {
+                result[row] = column - 1
+            }
         }
         return result
     }

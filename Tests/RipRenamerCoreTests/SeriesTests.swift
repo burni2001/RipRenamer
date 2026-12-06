@@ -33,7 +33,7 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
         #expect(result["d1t4"]?.episode?.number == 3)
         #expect(result["d2t0"]?.episode?.number == 4)
         #expect(result["d3t2"]?.episode?.number == 11)
-        #expect(result["d3t2"]?.confidence == 0.9)
+        #expect((result["d3t2"]?.confidence ?? 0) >= Classifier.askThreshold)
     }
 
     @Test func ignoresOtherSeasons() {
@@ -62,9 +62,134 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
         #expect(result["d1t1"]?.episode == nil)
     }
 
+    @Test func specialOnDiscDoesNotShiftLaterEpisodes() {
+        // Disc 1: episode 1, a 75-minute special, then episodes 2 and 3.
+        var list = (1...13).map {
+            EpisodeInfo(id: 400 + $0, season: 4, number: $0, runtime: 45, aired: "2008-04-\(String(format: "%02d", $0 + 1))")
+        }
+        list.append(EpisodeInfo(id: 9, season: 0, number: 4, name: "Voyage of the Damned", runtime: 72, aired: "2007-12-25"))
+        list.append(EpisodeInfo(id: 10, season: 0, number: 1, runtime: 60, aired: "1990-01-01"))
+        let files = [file(1, 0), file(1, 1, minutes: 75), file(1, 2), file(1, 3)]
+        let result = EpisodeAssigner.assign(files: files, season: 4, episodes: list)
+        #expect(result["d1t0"]?.episode?.number == 1)
+        #expect(result["d1t1"]?.episode?.id == 9)
+        #expect(result["d1t1"]?.notes.contains("Special") == true)
+        #expect(result["d1t2"]?.episode?.number == 2)
+        #expect(result["d1t3"]?.episode?.number == 3)
+    }
+
+    @Test func farAwaySpecialsAreNoCandidates() {
+        var list = episodes(season: 1, count: 3).map { episode -> EpisodeInfo in
+            var episode = episode
+            episode.aired = "2005-04-0\(episode.number)"
+            return episode
+        }
+        list.append(EpisodeInfo(id: 1, season: 0, number: 1, aired: "2005-06-18"))
+        list.append(EpisodeInfo(id: 2, season: 0, number: 2, aired: "2010-12-25"))
+        #expect(EpisodeAssigner.candidates(season: 1, episodes: list).map(\.id) == [101, 102, 103, 1])
+    }
+
+    @Test func framesOverruleWrongDiscOrder() {
+        // The disc has episodes 1 and 2 in swapped order; the stills say so clearly.
+        let files = [file(1, 0), file(1, 1)]
+        let images = [
+            "d1t0": ImageEvidence.FileEvidence(similarity: [101: 0, 102: 1], strength: 1),
+            "d1t1": ImageEvidence.FileEvidence(similarity: [101: 1, 102: 0], strength: 1),
+        ]
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: episodes(season: 1, count: 2),
+                                            images: images)
+        #expect(result["d1t0"]?.episode?.number == 2)
+        #expect(result["d1t1"]?.episode?.number == 1)
+        #expect(result["d1t0"]?.notes.contains("Frames match this episode's still on TheTVDB") == true)
+    }
+
+    @Test func weakFramesKeepDiscOrder() {
+        let files = [file(1, 0), file(1, 1)]
+        let images = [
+            "d1t0": ImageEvidence.FileEvidence(similarity: [101: 0.9, 102: 1], strength: 0.05),
+            "d1t1": ImageEvidence.FileEvidence(similarity: [101: 1, 102: 0.9], strength: 0.05),
+        ]
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: episodes(season: 1, count: 2),
+                                            images: images)
+        #expect(result["d1t0"]?.episode?.number == 1)
+        #expect(result["d1t1"]?.episode?.number == 2)
+    }
+
     @Test func specialsArePickedByHand() {
         let result = EpisodeAssigner.assign(files: [file(1, 0)], season: 0, episodes: episodes(season: 0, count: 5))
         #expect(result["d1t0"]?.episode == nil)
+    }
+}
+
+@Suite struct HungarianTests {
+    @Test func findsBestTotal() {
+        // Greedy would take 0.9 for row 0 and leave row 1 with 0.1.
+        let result = Hungarian.maximize([[0.9, 0.8], [0.85, 0.1]])
+        #expect(result == [1, 0])
+    }
+
+    @Test func moreRowsThanColumns() {
+        let result = Hungarian.maximize([[0.2], [0.9], [0.5]])
+        #expect(result == [nil, 0, nil])
+    }
+
+    @Test func moreColumnsThanRows() {
+        #expect(Hungarian.maximize([[0.1, 0.2, 0.9]]) == [2])
+    }
+}
+
+@Suite struct ImageEvidenceTests {
+    @Test func clearWinner() {
+        let evidence = ImageEvidence.evaluate(["a": [1: 0.2, 2: 0.8, 3: 0.9]])["a"]
+        #expect(evidence?.similarity[1] == 1)
+        #expect(evidence?.similarity[3] == 0)
+        #expect(evidence?.strength == 1)
+    }
+
+    @Test func closeCallIsWeak() {
+        let evidence = ImageEvidence.evaluate(["a": [1: 0.50, 2: 0.51, 3: 0.9]])["a"]
+        #expect((evidence?.strength ?? 1) < 0.1)
+    }
+
+    @Test func singleStillIsNoEvidence() {
+        #expect(ImageEvidence.evaluate(["a": [1: 0.3]])["a"] == nil)
+    }
+}
+
+@Suite struct LibraryIndexTests {
+    let library = LibraryIndex(entries: [
+        LibraryIndex.parse(URL(fileURLWithPath: "/Volumes/Medien/Serien/Doctor Who (2005)")),
+        LibraryIndex.parse(URL(fileURLWithPath: "/Volumes/Medien/Serien/Futurama [tvdbid-73871]")),
+        LibraryIndex.parse(URL(fileURLWithPath: "/Volumes/Medien/Serien/Scrubs")),
+    ])
+    let doctorWho = [SeriesCandidate(id: 76107, name: "Doctor Who", year: 1963),
+                     SeriesCandidate(id: 78804, name: "Doctor Who", year: 2005),
+                     SeriesCandidate(id: 436992, name: "Doctor Who", year: 2023)]
+
+    @Test func parsesYearAndID() {
+        #expect(library.entries[0].name == "Doctor Who")
+        #expect(library.entries[0].year == 2005)
+        #expect(library.entries[1].name == "Futurama")
+        #expect(library.entries[1].tvdbID == 73871)
+        #expect(library.entries[2].year == nil)
+    }
+
+    @Test func yearPicksSeries() {
+        #expect(library.preferredCandidate(for: "Doctor Who", among: doctorWho)?.id == 78804)
+        #expect(library.isInLibrary(doctorWho[1], query: "Doctor Who"))
+        #expect(!library.isInLibrary(doctorWho[0], query: "Doctor Who"))
+    }
+
+    @Test func idPicksSeries() {
+        let candidates = [SeriesCandidate(id: 73871, name: "Futurama", year: 1999),
+                          SeriesCandidate(id: 1, name: "Futurama", year: 2020)]
+        #expect(library.preferredCandidate(for: "futurama", among: candidates)?.id == 73871)
+    }
+
+    @Test func folderWithoutYearDoesNotDecide() {
+        let candidates = [SeriesCandidate(id: 1, name: "Scrubs", year: 2001),
+                          SeriesCandidate(id: 2, name: "Scrubs", year: 2025)]
+        #expect(library.preferredCandidate(for: "Scrubs", among: candidates) == nil)
     }
 }
 
@@ -121,6 +246,30 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
         let list = (envelope.data?.episodes ?? []).compactMap(\.episode)
         #expect(list == [EpisodeInfo(id: 303111, season: 1, number: 1, name: "Rose", runtime: 45, aired: "2005-03-26")])
         #expect(envelope.links?.next == nil)
+    }
+
+    @Test func searchHitDetails() throws {
+        let json = #"{"data":[{"tvdb_id":"78804","name":"Doctor Who","year":"2005","image_url":"https://artworks.thetvdb.com/banners/posters/78804-1.jpg","network":"BBC One","country":"gbr","overview":"The Doctor…","overviews":{"deu":"Der Doktor…","eng":"The Doctor…"}}]}"#
+        let envelope = try JSONDecoder().decode(TVDBClient.Envelope<[TVDBClient.SearchHit]>.self, from: Data(json.utf8))
+        let candidate = try #require(envelope.data?.first?.candidate)
+        #expect(candidate.imageURL?.absoluteString == "https://artworks.thetvdb.com/banners/posters/78804-1.jpg")
+        #expect(candidate.network == "BBC One")
+        #expect(candidate.country == "gbr")
+        #expect(candidate.overview == "Der Doktor…")
+    }
+
+    @Test func episodeImage() throws {
+        let json = #"{"data":{"episodes":[{"id":303111,"name":"Rose","seasonNumber":1,"number":1,"image":"/banners/episodes/78804/303111.jpg"}]}}"#
+        let envelope = try JSONDecoder().decode(TVDBClient.Envelope<TVDBClient.SeriesEpisodes>.self, from: Data(json.utf8))
+        let episode = envelope.data?.episodes?.first?.episode
+        #expect(episode?.imageURL?.absoluteString == "https://artworks.thetvdb.com/banners/episodes/78804/303111.jpg")
+    }
+
+    @Test func artworkURL() {
+        #expect(TVDBClient.artworkURL(nil) == nil)
+        #expect(TVDBClient.artworkURL("") == nil)
+        #expect(TVDBClient.artworkURL("banners/x.jpg")?.absoluteString == "https://artworks.thetvdb.com/banners/x.jpg")
+        #expect(TVDBClient.artworkURL("https://example.org/a.jpg")?.absoluteString == "https://example.org/a.jpg")
     }
 
     @Test func translatedEpisodes() throws {

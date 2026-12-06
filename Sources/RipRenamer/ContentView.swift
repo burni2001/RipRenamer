@@ -41,6 +41,11 @@ struct ContentView: View {
         } message: {
             Text(applyMessage)
         }
+        .sheet(item: Binding(
+            get: { model.pendingSeriesChoices.first.map(PendingChoice.init) },
+            set: { _ in })) {
+            SeriesChoiceSheet(groupKey: $0.id)
+        }
     }
 
     private var applyTitle: String {
@@ -177,6 +182,10 @@ struct ContentView: View {
     }
 }
 
+private struct PendingChoice: Identifiable {
+    let id: String
+}
+
 private struct Banner: View {
     enum Style { case warning, info }
 
@@ -246,6 +255,10 @@ private struct StatusBar: View {
                 Text("Reading \(model.progress.done) of \(model.progress.total)…")
             } else {
                 Text(summary)
+            }
+            if let status = model.statusText {
+                ProgressView().controlSize(.small)
+                Text(status)
             }
             Spacer()
         }

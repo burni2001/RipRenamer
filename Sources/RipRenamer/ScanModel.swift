@@ -25,7 +25,10 @@ struct SeriesGroup: Equatable {
     /// 1 when the user picked or confirmed the series earlier.
     var seriesConfidence: Double = 0
     var episodes: [EpisodeInfo] = []
+    var images: [String: ImageEvidence.FileEvidence] = [:]
     var error: String?
+    /// Series that already have a folder in the library, shown first in the choice sheet.
+    var inLibrary: Set<Int> = []
 
     var selected: SeriesCandidate? { candidates.first { $0.id == selectedID } }
     /// Episodes offered in the picker: this season plus specials.
@@ -58,6 +61,12 @@ final class ScanModel {
     var progress: (done: Int, total: Int) = (0, 0)
     var errorMessage: String?
     var infoMessage: String?
+    var statusText: String?
+    /// Groups waiting for the user to pick the series, shown one after another as a sheet.
+    var pendingSeriesChoices: [String] = []
+    /// Still frames per file, for comparing with TheTVDB stills by eye.
+    var frames: [URL: [URL]] = [:]
+    let stillCache = StillCache()
     var lastScannedFolder: String?
     var canUndo = false
 
@@ -177,6 +186,7 @@ final class ScanModel {
             return
         }
         let database = TVDBClient(apiKey: settings.tvdbKey)
+        let library = LibraryIndex.load(roots: settings.seriesFolders.map { URL(fileURLWithPath: $0) })
         let groups = Dictionary(grouping: episodeItems, by: ScanModel.groupKey(for:))
         for (key, members) in groups.sorted(by: { $0.key < $1.key }) {
             let first = members[0]
@@ -186,17 +196,30 @@ final class ScanModel {
                                     language: SeriesMatcher.language(for: first.quality))
             do {
                 group.candidates = try await SeriesMatcher.match(query: query, year: group.year, database: database)
+                group.inLibrary = Set(group.candidates.filter { library.isInLibrary($0, query: query) }.map(\.id))
                 if let remembered = settings.seriesChoices[query.lowercased()],
                    group.candidates.contains(where: { $0.id == remembered }) {
                     group.selectedID = remembered
                     group.seriesConfidence = 1
+                } else if let preferred = library.preferredCandidate(for: query, among: group.candidates) {
+                    group.selectedID = preferred.id
+                    group.seriesConfidence = 0.95
                 } else {
                     group.selectedID = group.candidates.first?.id
                     group.seriesConfidence = SeriesMatcher.confidence(group.candidates)
+                    if group.candidates.count > 1, group.seriesConfidence < Classifier.askThreshold {
+                        // Several series fit equally: ask instead of guessing.
+                        group.selectedID = nil
+                        pendingSeriesChoices.append(key)
+                    }
                 }
                 if group.candidates.isEmpty { group.error = "No TheTVDB match for \"\(query)\"" }
                 seriesGroups[key] = group
-                await loadEpisodes(groupKey: key, settings: settings, database: database)
+                if group.selectedID != nil {
+                    await loadEpisodes(groupKey: key, settings: settings, database: database)
+                } else {
+                    assignEpisodes(groupKey: key)
+                }
             } catch {
                 group.error = error.localizedDescription
                 seriesGroups[key] = group
@@ -212,8 +235,10 @@ final class ScanModel {
     /// The user picked another series for a group: remember it and number the files again.
     func selectSeries(_ id: Int, groupKey: String, settings: AppSettings) async {
         guard var group = seriesGroups[groupKey] else { return }
+        pendingSeriesChoices.removeAll { $0 == groupKey }
         group.selectedID = id
         group.seriesConfidence = 1
+        group.images = [:]
         seriesGroups[groupKey] = group
         settings.seriesChoices[group.query.lowercased()] = id
         await loadEpisodes(groupKey: groupKey, settings: settings, database: TVDBClient(apiKey: settings.tvdbKey))
@@ -231,6 +256,40 @@ final class ScanModel {
         }
         seriesGroups[groupKey] = group
         assignEpisodes(groupKey: groupKey)
+        if settings.compareStills, !group.episodes.isEmpty {
+            await compareStills(groupKey: groupKey, settings: settings)
+        }
+    }
+
+    /// Pulls frames from every file of the group and compares them with TheTVDB's episode stills.
+    private func compareStills(groupKey: String, settings: AppSettings) async {
+        guard let group = seriesGroups[groupKey],
+              let ffmpeg = FrameExtractor.locate(nextTo: FFProbe.locate(override: settings.ffprobePath)) else { return }
+        let extractor = FrameExtractor(ffmpeg: ffmpeg)
+        let members = episodeItems.filter { ScanModel.groupKey(for: $0) == groupKey }
+
+        var frameSets: [String: [URL]] = [:]
+        for (index, item) in members.enumerated() {
+            statusText = "Reading frames \(index + 1) of \(members.count)…"
+            let urls = await extractor.frames(for: item.url, duration: item.info?.duration ?? 0)
+            frames[item.url] = urls
+            frameSets[item.url.path] = urls
+        }
+
+        let candidates = EpisodeAssigner.candidates(season: group.season, episodes: group.episodes)
+        var stills: [Int: URL] = [:]
+        for (index, episode) in candidates.enumerated() {
+            statusText = "Loading TheTVDB stills \(index + 1) of \(candidates.count)…"
+            if let url = await stillCache.still(for: episode) { stills[episode.id] = url }
+        }
+
+        #if canImport(Vision)
+        statusText = "Comparing frames with stills…"
+        let distances = await VisualMatcher.distances(frames: frameSets, stills: stills)
+        seriesGroups[groupKey]?.images = ImageEvidence.evaluate(distances)
+        #endif
+        statusText = nil
+        assignEpisodes(groupKey: groupKey)
     }
 
     private func assignEpisodes(groupKey: String) {
@@ -240,12 +299,15 @@ final class ScanModel {
             EpisodeFile(id: $0.url.path, disc: $0.label.disc, titleIndex: $0.label.titleIndex,
                         duration: $0.info?.duration ?? 0)
         }
-        let result = EpisodeAssigner.assign(files: files, season: group.season, episodes: group.episodes)
+        let result = EpisodeAssigner.assign(files: files, season: group.season, episodes: group.episodes,
+                                            images: group.images)
         for item in members {
             let assignment = result[item.url.path]
             let confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)
             var notes = assignment?.notes ?? []
-            if group.seriesConfidence < Classifier.askThreshold, group.selected != nil {
+            if group.selected == nil, !group.candidates.isEmpty {
+                notes = ["Several series are called \"\(group.query)\": pick one"]
+            } else if group.seriesConfidence < Classifier.askThreshold, group.selected != nil {
                 notes.insert("Several series fit \"\(group.query)\": check the series", at: 0)
             }
             episodeProposals[item.url] = EpisodeProposal(

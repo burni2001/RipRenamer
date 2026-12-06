@@ -22,13 +22,22 @@ public struct SeriesCandidate: Sendable, Equatable, Identifiable {
     /// Names in other languages, used for matching.
     public var aliases: [String]
     public var score: Double
+    public var imageURL: URL?
+    public var network: String?
+    public var overview: String?
+    public var country: String?
 
-    public init(id: Int, name: String, year: Int? = nil, aliases: [String] = [], score: Double = 0) {
+    public init(id: Int, name: String, year: Int? = nil, aliases: [String] = [], score: Double = 0,
+                imageURL: URL? = nil, network: String? = nil, overview: String? = nil, country: String? = nil) {
         self.id = id
         self.name = name
         self.year = year
         self.aliases = aliases
         self.score = score
+        self.imageURL = imageURL
+        self.network = network
+        self.overview = overview
+        self.country = country
     }
 }
 
@@ -40,14 +49,18 @@ public struct EpisodeInfo: Sendable, Equatable, Identifiable {
     /// Minutes.
     public var runtime: Int?
     public var aired: String?
+    /// A still from the episode, when TheTVDB has one.
+    public var imageURL: URL?
 
-    public init(id: Int, season: Int, number: Int, name: String? = nil, runtime: Int? = nil, aired: String? = nil) {
+    public init(id: Int, season: Int, number: Int, name: String? = nil, runtime: Int? = nil, aired: String? = nil,
+                imageURL: URL? = nil) {
         self.id = id
         self.season = season
         self.number = number
         self.name = name
         self.runtime = runtime
         self.aired = aired
+        self.imageURL = imageURL
     }
 
     public var code: String { String(format: "S%02dE%02d", season, number) }
@@ -108,6 +121,13 @@ public actor TVDBClient: SeriesDatabase {
             if let name = names[episode.id]?.nilIfBlank { episode.name = name }
             return episode
         }
+    }
+
+    /// TheTVDB returns artwork as full URLs or as paths below artworks.thetvdb.com.
+    static func artworkURL(_ value: String?) -> URL? {
+        guard let value = value?.nilIfBlank else { return nil }
+        if value.hasPrefix("http") { return URL(string: value) }
+        return URL(string: "https://artworks.thetvdb.com" + (value.hasPrefix("/") ? "" : "/") + value)
     }
 
     // MARK: - Requests
@@ -209,11 +229,12 @@ public actor TVDBClient: SeriesDatabase {
         var name: String?
         var runtime: Int?
         var aired: String?
+        var image: String?
 
         var episode: EpisodeInfo? {
             guard let id, let seasonNumber, let number else { return nil }
             return EpisodeInfo(id: id, season: seasonNumber, number: number, name: name?.nilIfBlank,
-                               runtime: runtime, aired: aired)
+                               runtime: runtime, aired: aired, imageURL: TVDBClient.artworkURL(image))
         }
     }
 
@@ -223,10 +244,16 @@ public actor TVDBClient: SeriesDatabase {
         var year: String?
         var translations: [String: String]?
         var aliases: [String]?
+        var imageURL: String?
+        var network: String?
+        var overview: String?
+        var overviews: [String: String]?
+        var country: String?
 
         enum CodingKeys: String, CodingKey {
             case tvdbID = "tvdb_id"
-            case name, year, translations, aliases
+            case imageURL = "image_url"
+            case name, year, translations, aliases, network, overview, overviews, country
         }
 
         init(from decoder: Decoder) throws {
@@ -236,12 +263,20 @@ public actor TVDBClient: SeriesDatabase {
             year = try? container.decode(String.self, forKey: .year)
             translations = try? container.decode([String: String].self, forKey: .translations)
             aliases = try? container.decode([String].self, forKey: .aliases)
+            imageURL = try? container.decode(String.self, forKey: .imageURL)
+            network = try? container.decode(String.self, forKey: .network)
+            overview = try? container.decode(String.self, forKey: .overview)
+            overviews = try? container.decode([String: String].self, forKey: .overviews)
+            country = try? container.decode(String.self, forKey: .country)
         }
 
         var candidate: SeriesCandidate? {
             guard let tvdbID, let id = Int(tvdbID), let name else { return nil }
             let others = Array((translations ?? [:]).values) + (aliases ?? [])
-            return SeriesCandidate(id: id, name: name, year: year.flatMap { Int($0.prefix(4)) }, aliases: others)
+            return SeriesCandidate(id: id, name: name, year: year.flatMap { Int($0.prefix(4)) }, aliases: others,
+                                   imageURL: TVDBClient.artworkURL(imageURL), network: network?.nilIfBlank,
+                                   overview: (overviews?["deu"] ?? overviews?["eng"] ?? overview)?.nilIfBlank,
+                                   country: country?.nilIfBlank)
         }
     }
 }
