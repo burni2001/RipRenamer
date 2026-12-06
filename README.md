@@ -4,7 +4,7 @@ macOS app that reads MakeMKV rips of your own DVDs and Blu-rays, recognizes movi
 
 ## Status
 
-Phase 2 of 5: movies are matched on TMDB and renamed.
+Phase 3 of 5: movies (TMDB) and episodes (TheTVDB) are matched and renamed.
 
 - Scans the inbox folder (default `/Volumes/Medien3/Rips`) for MKV files, including subfolders.
 - Reads length, video, audio, subtitles and chapters with ffprobe.
@@ -15,7 +15,10 @@ Phase 2 of 5: movies are matched on TMDB and renamed.
 - Movies: looks up each movie on TMDB (title, year, runtime), lets you pick another match or set an edition, and renames it to `<scene name> [tmdbid-N]/<scene name>.mkv` inside the scanned folder. Matching subtitle files move along.
 - Every run is logged in `~/Library/Application Support/RipRenamer/Journal` and can be undone. Existing files are never overwritten.
 
-Series (phase 3) and moving into the library (phase 4) follow.
+- Episodes: finds the series on TheTVDB (the choice is remembered per series), numbers the files of each season in disc order (disc 1 starts with episode 1, every later disc continues), checks the length against TheTVDB, and renames them in place to e.g. `Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-boe.mkv`. Episode titles are German when the rip has German audio.
+- Right-click a file to treat it as movie, episode or ignore it.
+
+Moving into the library folders (phase 4) follows.
 
 ## Data sources
 

@@ -47,4 +47,11 @@ enum Format {
         parts.append("\(Int((candidate.score * 100).rounded())) %")
         return parts.joined(separator: " · ")
     }
+
+    static func episode(_ episode: EpisodeInfo) -> String {
+        var text = episode.code
+        if let name = episode.name { text += " · " + name }
+        if let runtime = episode.runtime { text += " · \(runtime) min" }
+        return text
+    }
 }

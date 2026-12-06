@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import RipRenamerCore
 
 /// User settings, stored in UserDefaults. API keys live in the Keychain instead.
 @Observable
@@ -10,6 +11,9 @@ final class AppSettings {
     var movieFolders: [String] { didSet { defaults.set(movieFolders, forKey: Keys.movies) } }
     var seriesFolders: [String] { didSet { defaults.set(seriesFolders, forKey: Keys.series) } }
     var ffprobePath: String { didSet { defaults.set(ffprobePath, forKey: Keys.ffprobe) } }
+    var episodeOrder: EpisodeOrder { didSet { defaults.set(episodeOrder.rawValue, forKey: Keys.order) } }
+    /// TheTVDB series the user picked per search text, e.g. "doctor who" → 78804.
+    var seriesChoices: [String: Int] { didSet { defaults.set(seriesChoices, forKey: Keys.seriesChoices) } }
 
     var tmdbKey: String {
         didSet { Keychain.save(tmdbKey, account: Keys.tmdbAccount) }
@@ -25,6 +29,8 @@ final class AppSettings {
         seriesFolders = defaults.stringArray(forKey: Keys.series)
             ?? ["/Volumes/Medien/Serien", "/Volumes/Medien3/Serien"]
         ffprobePath = defaults.string(forKey: Keys.ffprobe) ?? ""
+        episodeOrder = EpisodeOrder(rawValue: defaults.string(forKey: Keys.order) ?? "") ?? .aired
+        seriesChoices = defaults.dictionary(forKey: Keys.seriesChoices) as? [String: Int] ?? [:]
         tmdbKey = Keychain.load(account: Keys.tmdbAccount) ?? ""
         tvdbKey = Keychain.load(account: Keys.tvdbAccount) ?? ""
     }
@@ -34,6 +40,8 @@ final class AppSettings {
         static let movies = "movieFolders"
         static let series = "seriesFolders"
         static let ffprobe = "ffprobePath"
+        static let order = "episodeOrder"
+        static let seriesChoices = "seriesChoices"
         static let tmdbAccount = "tmdb-api-key"
         static let tvdbAccount = "tvdb-api-key"
     }

@@ -44,7 +44,7 @@ struct ContentView: View {
     }
 
     private var applyTitle: String {
-        model.problems.isEmpty ? "Rename the checked movies?" : "Some renames can't be done"
+        model.problems.isEmpty ? "Rename the checked files?" : "Some renames can't be done"
     }
 
     private var applyMessage: String {
@@ -53,10 +53,10 @@ struct ContentView: View {
             return problems.prefix(5).map(\.description).joined(separator: "\n")
         }
         let lines = model.plannedOperations.prefix(8).map {
-            "\($0.source.lastPathComponent)\n→ \($0.destination.deletingLastPathComponent().lastPathComponent)/"
+            "\($0.source.lastPathComponent)\n→ \($0.destination.lastPathComponent)"
         }
         let more = model.plannedOperations.count > 8 ? "\n…" : ""
-        return lines.joined(separator: "\n\n") + more + "\n\nFiles stay in this folder. You can undo the whole run."
+        return lines.joined(separator: "\n\n") + more + "\n\nFiles stay on this volume. You can undo the whole run."
     }
 
     private var table: some View {
@@ -90,6 +90,13 @@ struct ContentView: View {
             }
             .width(min: 120, ideal: 220)
         }
+        .contextMenu(forSelectionType: ScanItem.ID.self) { urls in
+            Button("Treat as Movie") { model.setKind(.movie, for: urls) }
+            Button("Treat as Episode") { model.setKind(.episode, for: urls) }
+            Button("Ignore") { model.setKind(.extra, for: urls) }
+            Divider()
+            Button("Automatic Type") { model.setKind(nil, for: urls) }
+        }
         .overlay {
             if model.items.isEmpty && !model.isScanning {
                 ContentUnavailableView(
@@ -114,12 +121,14 @@ struct ContentView: View {
         }
         ToolbarItem(placement: .primaryAction) {
             Button {
-                Task { await model.matchMovies(settings: settings) }
+                Task { await model.matchAll(settings: settings) }
             } label: {
-                Label("Match Movies", systemImage: "wand.and.stars")
+                Label("Match", systemImage: "wand.and.stars")
             }
-            .disabled(model.isMatching || model.isScanning || model.movieItems.isEmpty)
-            .help("Look up all movies on TMDB")
+            .disabled(model.isMatching || model.isScanning || !model.hasMatchableItems)
+            .help(model.hasMatchableItems
+                  ? "Look up movies on TMDB and episodes on TheTVDB"
+                  : "No movies or episodes in this folder. Right-click a file to set its type.")
         }
         ToolbarItem(placement: .primaryAction) {
             Button {
@@ -128,7 +137,7 @@ struct ContentView: View {
                 Label("Apply", systemImage: "checkmark.circle")
             }
             .disabled(model.plannedOperations.isEmpty || model.isScanning)
-            .help("Rename the checked movies")
+            .help("Rename the checked files")
         }
         ToolbarItem(placement: .primaryAction) {
             Button {
@@ -196,12 +205,12 @@ private struct NewNameCell: View {
     let item: ScanItem
 
     var body: some View {
-        if let proposal = model.proposals[item.url] {
+        if model.hasProposal(item) {
             if let name = model.newName(for: item) {
                 HStack(spacing: 6) {
                     Toggle("", isOn: Binding(
-                        get: { model.proposals[item.url]?.include ?? false },
-                        set: { model.proposals[item.url]?.include = $0 }))
+                        get: { model.isIncluded(item) },
+                        set: { model.setIncluded($0, for: item) }))
                         .labelsHidden()
                         .toggleStyle(.checkbox)
                     Text(name)
@@ -210,9 +219,9 @@ private struct NewNameCell: View {
                         .help(name)
                 }
             } else {
-                Text(proposal.error ?? "No match").foregroundStyle(.orange)
+                Text(model.matchError(for: item) ?? "No match").foregroundStyle(.orange)
             }
-        } else if model.isMatching, item.classification?.kind == .movie {
+        } else if model.isMatching, [MediaKind.movie, .episode].contains(model.kind(of: item)) {
             ProgressView().controlSize(.small)
         } else {
             Text("")
@@ -229,7 +238,7 @@ private struct StatusBar: View {
                 ProgressView(value: Double(model.progress.done),
                              total: Double(max(model.progress.total, 1)))
                     .frame(width: 160)
-                Text("Asking TMDB \(model.progress.done) of \(model.progress.total)…")
+                Text("Looking up \(model.progress.done) of \(model.progress.total)…")
             } else if model.isScanning {
                 ProgressView(value: Double(model.progress.done),
                              total: Double(max(model.progress.total, 1)))
@@ -251,15 +260,25 @@ private struct StatusBar: View {
         guard !items.isEmpty else { return "Ready" }
         let review = items.filter { $0.classification?.needsReview ?? true }.count
         let checked = model.plannedOperations.count
+        if !model.hasMatchableItems {
+            return "\(items.count) files · no movies or episodes found – right-click a file to set its type"
+        }
         return "\(items.count) files · \(review) need review · \(checked) renames planned"
     }
 }
 
 struct TypeBadge: View {
+    @Environment(ScanModel.self) private var model
     let item: ScanItem
 
     var body: some View {
-        if let classification = item.classification {
+        if let override = model.kindOverrides[item.url] {
+            HStack(spacing: 4) {
+                Image(systemName: "hand.point.up.left.fill").foregroundStyle(.blue)
+                Text(override.rawValue)
+            }
+            .help("Set by you")
+        } else if let classification = item.classification {
             HStack(spacing: 4) {
                 Image(systemName: classification.needsReview ? "questionmark.circle.fill" : "checkmark.circle.fill")
                     .foregroundStyle(classification.needsReview ? .orange : .green)

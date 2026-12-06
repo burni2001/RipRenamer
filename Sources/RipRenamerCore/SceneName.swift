@@ -19,6 +19,17 @@ public struct SceneNameBuilder: Sendable {
         return SceneNameBuilder.join(parts) + "-" + tag
     }
 
+    /// "Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-boe"
+    public func episodeName(series: String, year: Int?, season: Int, episode: Int,
+                            title: String?, quality: Quality) -> String {
+        var parts = [SceneNameBuilder.sceneTitle(series)]
+        if let year { parts.append(String(year)) }
+        parts.append(String(format: "S%02dE%02d", season, episode))
+        if let title = title?.nilIfBlank { parts.append(SceneNameBuilder.sceneTitle(title)) }
+        parts += qualityParts(quality)
+        return SceneNameBuilder.join(parts) + "-" + tag
+    }
+
     public func movieFolder(name: String, tmdbID: Int) -> String {
         "\(name) [tmdbid-\(tmdbID)]"
     }

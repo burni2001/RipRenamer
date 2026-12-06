@@ -8,7 +8,9 @@ struct DetailView: View {
     var body: some View {
         if let item {
             Form {
-                if model.proposals[item.url] != nil {
+                if model.episodeProposals[item.url] != nil {
+                    EpisodeMatchSection(item: item)
+                } else if model.proposals[item.url] != nil {
                     MovieMatchSection(item: item)
                 }
                 Section("File") {
@@ -119,6 +121,63 @@ private struct MovieMatchSection: View {
                     }
                 }
                 .help(name)
+            }
+        }
+    }
+}
+
+private struct EpisodeMatchSection: View {
+    @Environment(ScanModel.self) private var model
+    @Environment(AppSettings.self) private var settings
+    let item: ScanItem
+
+    var body: some View {
+        let proposal = model.episodeProposals[item.url]
+        let group = proposal.flatMap { model.seriesGroups[$0.groupKey] }
+        Section("TheTVDB Match") {
+            if let error = group?.error {
+                Text(error).foregroundStyle(.orange)
+            }
+            if let group, !group.candidates.isEmpty {
+                Picker("Series", selection: Binding(
+                    get: { group.selectedID },
+                    set: { id in
+                        guard let id else { return }
+                        Task { await model.selectSeries(id, groupKey: group.key, settings: settings) }
+                    })) {
+                    ForEach(group.candidates) { candidate in
+                        Text(candidate.year.map { "\(candidate.name) (\($0))" } ?? candidate.name)
+                            .tag(Optional(candidate.id))
+                    }
+                }
+                .help("Applies to all files of this series and season. The choice is remembered.")
+                if let series = group.selected {
+                    Link("Open on TheTVDB", destination: URL(string: "https://thetvdb.com/dereferrer/series/\(series.id)")!)
+                }
+            }
+            if let group, !group.episodes.isEmpty {
+                Picker("Episode", selection: Binding(
+                    get: { model.episodeProposals[item.url]?.episodeID },
+                    set: { model.selectEpisode($0, for: item) })) {
+                    Text("None").tag(Optional<Int>.none)
+                    ForEach(group.pickable) { episode in
+                        Text(Format.episode(episode)).tag(Optional(episode.id))
+                    }
+                }
+            }
+            ForEach(proposal?.notes ?? [], id: \.self) { note in
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
+            Toggle("Rename on Apply", isOn: Binding(
+                get: { model.isIncluded(item) },
+                set: { model.setIncluded($0, for: item) }))
+            if let name = model.newName(for: item) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("New name").font(.caption).foregroundStyle(.secondary)
+                    Text(name)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                }
             }
         }
     }

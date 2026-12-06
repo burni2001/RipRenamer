@@ -146,9 +146,3 @@ public enum TMDB {
         return Int(date.prefix(4))
     }
 }
-
-public enum TheTVDB {
-    /// Attribution required for the free TheTVDB API tier.
-    public static let attribution = "Metadata provided by TheTVDB. Please consider adding missing information or subscribing."
-    public static let website = URL(string: "https://thetvdb.com")!
-}

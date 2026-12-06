@@ -42,6 +42,12 @@ public enum DiscLabelParser {
         var disc: Int?
         var year: Int?
 
+        // "The Complete Specials" discs hold season 0.
+        if let match = firstMatch(#"(?i)\b(?:the\s+)?(?:complete\s+)?specials\b"#, in: text) {
+            season = 0
+            text.replaceSubrange(match.range, with: " ")
+        }
+
         // Combined forms first: "S1D2", "S01 D02", "S1 DISC 2".
         if let match = firstMatch(#"(?i)\bS(\d{1,2})\s*(?:D|DISC|DISK)\s*(\d{1,2})\b"#, in: text) {
             season = Int(match.groups[0])
@@ -63,6 +69,9 @@ public enum DiscLabelParser {
             text.replaceSubrange(match.range, with: " ")
         }
 
+        // Box set words are not part of the title.
+        text = text.replacingOccurrences(of: #"(?i)\b(?:the\s+)?complete\b(?:\s+(?:series|season|collection)\b)?|\bbox\s*set\b"#,
+                                         with: " ", options: .regularExpression)
         var title = collapseSpaces(text)
             .trimmingCharacters(in: CharacterSet(charactersIn: " -"))
         if title == title.uppercased(), title.rangeOfCharacter(from: .letters) != nil {

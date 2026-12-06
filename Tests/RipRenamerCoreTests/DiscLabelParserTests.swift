@@ -35,3 +35,17 @@ import Testing
         #expect(label.title == "Scream 4")
     }
 }
+
+@Suite struct DiscLabelSpecialsTests {
+    @Test func completeSpecials() {
+        let label = DiscLabelParser.parse("Doctor Who The Complete Specials Disc 1_t02.mkv")
+        #expect(label == DiscLabel(title: "Doctor Who", season: 0, disc: 1, titleIndex: 2))
+    }
+
+    @Test func completeSeriesBox() {
+        let label = DiscLabelParser.parse("FUTURAMA_THE_COMPLETE_SEASON_3_D1")
+        #expect(label.title == "Futurama")
+        #expect(label.season == 3)
+        #expect(label.disc == 1)
+    }
+}

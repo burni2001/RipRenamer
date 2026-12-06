@@ -1,0 +1,289 @@
+import Foundation
+
+public enum TheTVDB {
+    /// Attribution required for the free TheTVDB API tier.
+    public static let attribution = "Metadata provided by TheTVDB. Please consider adding missing information or subscribing."
+    public static let website = URL(string: "https://thetvdb.com")!
+}
+
+/// Which episode numbering to use. TheTVDB calls these season types.
+public enum EpisodeOrder: String, Sendable, CaseIterable, Identifiable {
+    case aired = "default"
+    case dvd = "dvd"
+
+    public var id: String { rawValue }
+    public var title: String { self == .aired ? "Aired (Jellyfin default)" : "DVD" }
+}
+
+public struct SeriesCandidate: Sendable, Equatable, Identifiable {
+    public var id: Int
+    public var name: String
+    public var year: Int?
+    /// Names in other languages, used for matching.
+    public var aliases: [String]
+    public var score: Double
+
+    public init(id: Int, name: String, year: Int? = nil, aliases: [String] = [], score: Double = 0) {
+        self.id = id
+        self.name = name
+        self.year = year
+        self.aliases = aliases
+        self.score = score
+    }
+}
+
+public struct EpisodeInfo: Sendable, Equatable, Identifiable {
+    public var id: Int
+    public var season: Int
+    public var number: Int
+    public var name: String?
+    /// Minutes.
+    public var runtime: Int?
+    public var aired: String?
+
+    public init(id: Int, season: Int, number: Int, name: String? = nil, runtime: Int? = nil, aired: String? = nil) {
+        self.id = id
+        self.season = season
+        self.number = number
+        self.name = name
+        self.runtime = runtime
+        self.aired = aired
+    }
+
+    public var code: String { String(format: "S%02dE%02d", season, number) }
+}
+
+/// Series lookups. A protocol so tests can use canned answers.
+public protocol SeriesDatabase: Sendable {
+    func searchSeries(query: String, year: Int?) async throws -> [SeriesCandidate]
+    /// All episodes of a series in the given order. `language` is a 3-letter code such as "deu" or "eng".
+    func episodes(seriesID: Int, order: EpisodeOrder, language: String) async throws -> [EpisodeInfo]
+}
+
+public enum TVDBError: Error, LocalizedError, Equatable {
+    case missingKey
+    case invalidKey
+    case http(Int)
+    case invalidResponse
+
+    public var errorDescription: String? {
+        switch self {
+        case .missingKey: return "No TheTVDB API key. Add it in Settings → Services."
+        case .invalidKey: return "TheTVDB rejected the API key. Check it in Settings → Services."
+        case let .http(status): return "TheTVDB answered with HTTP \(status)."
+        case .invalidResponse: return "TheTVDB sent an unreadable answer."
+        }
+    }
+}
+
+/// TheTVDB API v4 client. Logs in once and reuses the token (valid for a month).
+public actor TVDBClient: SeriesDatabase {
+    public static let baseURL = URL(string: "https://api4.thetvdb.com/v4/")!
+
+    let apiKey: String
+    let session: URLSession
+    var token: String?
+
+    public init(apiKey: String, session: URLSession = .shared) {
+        self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.session = session
+    }
+
+    public func searchSeries(query: String, year: Int?) async throws -> [SeriesCandidate] {
+        var items = [URLQueryItem(name: "query", value: query), URLQueryItem(name: "type", value: "series")]
+        if let year { items.append(URLQueryItem(name: "year", value: String(year))) }
+        let response: Envelope<[SearchHit]> = try await get("search", query: items)
+        return (response.data ?? []).compactMap(\.candidate)
+    }
+
+    public func episodes(seriesID: Int, order: EpisodeOrder, language: String) async throws -> [EpisodeInfo] {
+        let base = try await pagedEpisodes("series/\(seriesID)/episodes/\(order.rawValue)", translated: false)
+        // Translated names; missing translations keep the default name.
+        guard let translated = try? await pagedEpisodes(
+            "series/\(seriesID)/episodes/\(order.rawValue)/\(language)", translated: true) else { return base }
+        let names = Dictionary(translated.compactMap { episode in episode.name.map { (episode.id, $0) } },
+                               uniquingKeysWith: { first, _ in first })
+        return base.map { episode in
+            var episode = episode
+            if let name = names[episode.id]?.nilIfBlank { episode.name = name }
+            return episode
+        }
+    }
+
+    // MARK: - Requests
+
+    func pagedEpisodes(_ path: String, translated: Bool) async throws -> [EpisodeInfo] {
+        var all: [EpisodeInfo] = []
+        var page = 0
+        while page < 20 {
+            let items = [URLQueryItem(name: "page", value: String(page))]
+            let records: [EpisodeRecord]
+            let next: String?
+            if translated {
+                let response: Envelope<TranslatedEpisodes> = try await get(path, query: items)
+                records = response.data?.episodes ?? []
+                next = response.links?.next
+            } else {
+                let response: Envelope<SeriesEpisodes> = try await get(path, query: items)
+                records = response.data?.episodes ?? []
+                next = response.links?.next
+            }
+            all += records.compactMap(\.episode)
+            guard let next, !next.isEmpty, !records.isEmpty else { break }
+            page += 1
+        }
+        return all
+    }
+
+    func login() async throws -> String {
+        if let token { return token }
+        guard !apiKey.isEmpty else { throw TVDBError.missingKey }
+        var request = URLRequest(url: TVDBClient.baseURL.appendingPathComponent("login"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(["apikey": apiKey])
+        request.timeoutInterval = 20
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw TVDBError.invalidKey }
+        guard status == 200 else { throw TVDBError.http(status) }
+        guard let token = try? JSONDecoder().decode(Envelope<LoginData>.self, from: data).data?.token else {
+            throw TVDBError.invalidResponse
+        }
+        self.token = token
+        return token
+    }
+
+    func get<T: Decodable>(_ path: String, query: [URLQueryItem], retry: Bool = true) async throws -> T {
+        let token = try await login()
+        var components = URLComponents(url: TVDBClient.baseURL.appendingPathComponent(path),
+                                       resolvingAgainstBaseURL: false)!
+        components.queryItems = query
+        var request = URLRequest(url: components.url!)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 20
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401, retry {
+            self.token = nil
+            return try await get(path, query: query, retry: false)
+        }
+        guard status == 200 else { throw status == 401 ? TVDBError.invalidKey : TVDBError.http(status) }
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw TVDBError.invalidResponse
+        }
+    }
+
+    // MARK: - JSON
+
+    struct Envelope<T: Decodable>: Decodable {
+        var data: T?
+        var links: Links?
+    }
+
+    struct Links: Decodable {
+        var next: String?
+    }
+
+    struct LoginData: Decodable {
+        var token: String
+    }
+
+    struct SeriesEpisodes: Decodable {
+        var episodes: [EpisodeRecord]?
+    }
+
+    /// Same shape as `SeriesEpisodes`: the language route returns the series with translated
+    /// episode names directly under `data.episodes`.
+    struct TranslatedEpisodes: Decodable {
+        var episodes: [EpisodeRecord]?
+    }
+
+    struct EpisodeRecord: Decodable {
+        var id: Int?
+        var seasonNumber: Int?
+        var number: Int?
+        var name: String?
+        var runtime: Int?
+        var aired: String?
+
+        var episode: EpisodeInfo? {
+            guard let id, let seasonNumber, let number else { return nil }
+            return EpisodeInfo(id: id, season: seasonNumber, number: number, name: name?.nilIfBlank,
+                               runtime: runtime, aired: aired)
+        }
+    }
+
+    struct SearchHit: Decodable {
+        var tvdbID: String?
+        var name: String?
+        var year: String?
+        var translations: [String: String]?
+        var aliases: [String]?
+
+        enum CodingKeys: String, CodingKey {
+            case tvdbID = "tvdb_id"
+            case name, year, translations, aliases
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            tvdbID = try? container.decode(String.self, forKey: .tvdbID)
+            name = try? container.decode(String.self, forKey: .name)
+            year = try? container.decode(String.self, forKey: .year)
+            translations = try? container.decode([String: String].self, forKey: .translations)
+            aliases = try? container.decode([String].self, forKey: .aliases)
+        }
+
+        var candidate: SeriesCandidate? {
+            guard let tvdbID, let id = Int(tvdbID), let name else { return nil }
+            let others = Array((translations ?? [:]).values) + (aliases ?? [])
+            return SeriesCandidate(id: id, name: name, year: year.flatMap { Int($0.prefix(4)) }, aliases: others)
+        }
+    }
+}
+
+public enum SeriesMatcher {
+    /// TheTVDB language for episode titles: German when the rip has German audio.
+    public static func language(for quality: Quality?) -> String {
+        (quality?.language ?? "").hasPrefix("German") ? "deu" : "eng"
+    }
+
+    public static func match(query: String, year: Int?, database: SeriesDatabase) async throws -> [SeriesCandidate] {
+        var results = try await database.searchSeries(query: query, year: year)
+        if results.isEmpty, year != nil {
+            results = try await database.searchSeries(query: query, year: nil)
+        }
+        return results.prefix(15).map { candidate in
+            var candidate = candidate
+            candidate.score = score(candidate, query: query, year: year)
+            return candidate
+        }
+        .enumerated()
+        // Stable sort: equal scores keep TheTVDB's own ranking.
+        .sorted { ($0.element.score, -$0.offset) > ($1.element.score, -$1.offset) }
+        .map(\.element)
+    }
+
+    static func score(_ candidate: SeriesCandidate, query: String, year: Int?) -> Double {
+        let names = [candidate.name] + candidate.aliases
+        let titleScore = names.map { MovieMatcher.similarity(query, $0) }.max() ?? 0
+        let yearScore: Double
+        switch (year, candidate.year) {
+        case let (wanted?, found?): yearScore = abs(wanted - found) <= 1 ? 1 : 0
+        default: yearScore = 0.5
+        }
+        return titleScore * 0.8 + yearScore * 0.2
+    }
+
+    /// Confidence of the best candidate, lowered when the runner-up scores the same
+    /// (e.g. "Doctor Who" 1963, 2005 and 2023).
+    public static func confidence(_ candidates: [SeriesCandidate]) -> Double {
+        guard let best = candidates.first else { return 0 }
+        if candidates.count > 1, best.score - candidates[1].score < 0.05 { return min(best.score, 0.5) }
+        return best.score
+    }
+}

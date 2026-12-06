@@ -38,10 +38,25 @@ struct SettingsView: View {
                     Text("TheTVDB (series)")
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Free project key from thetvdb.com. Stored in your Keychain. Used for series from phase 3 on.")
+                        Text("Free project key from thetvdb.com. Stored in your Keychain.")
                         Text(TheTVDB.attribution)
                         Link("thetvdb.com", destination: TheTVDB.website)
                     }
+                }
+                Section {
+                    Picker("Episode order", selection: $settings.episodeOrder) {
+                        ForEach(EpisodeOrder.allCases) { order in
+                            Text(order.title).tag(order)
+                        }
+                    }
+                    if !settings.seriesChoices.isEmpty {
+                        LabeledContent("Remembered series", value: "\(settings.seriesChoices.count)")
+                        Button("Forget Series Choices") { settings.seriesChoices = [:] }
+                    }
+                } header: {
+                    Text("Series")
+                } footer: {
+                    Text("Use the same order as the series in Jellyfin (Edit Metadata → Display Order).")
                 }
                 Section {
                     TextField("ffprobe path", text: $settings.ffprobePath, prompt: Text("Automatic"))

@@ -13,11 +13,46 @@ struct MovieProposal: Equatable {
     var selected: MovieCandidate? { candidates.first { $0.id == selectedID } }
 }
 
+/// One series season found in the folder: its TheTVDB match and episode list.
+struct SeriesGroup: Equatable {
+    var key: String
+    var query: String
+    var season: Int
+    var year: Int?
+    var language: String
+    var candidates: [SeriesCandidate] = []
+    var selectedID: Int?
+    /// 1 when the user picked or confirmed the series earlier.
+    var seriesConfidence: Double = 0
+    var episodes: [EpisodeInfo] = []
+    var error: String?
+
+    var selected: SeriesCandidate? { candidates.first { $0.id == selectedID } }
+    /// Episodes offered in the picker: this season plus specials.
+    var pickable: [EpisodeInfo] {
+        episodes.filter { $0.season == season || $0.season == 0 }
+            .sorted { ($0.season == 0 ? 1 : 0, $0.season, $0.number) < ($1.season == 0 ? 1 : 0, $1.season, $1.number) }
+    }
+}
+
+/// The user's choices for one episode file.
+struct EpisodeProposal: Equatable {
+    var groupKey: String
+    var episodeID: Int?
+    var include = false
+    var confidence: Double = 0
+    var notes: [String] = []
+    var chosenByHand = false
+}
+
 @MainActor
 @Observable
 final class ScanModel {
     var items: [ScanItem] = []
+    var kindOverrides: [URL: MediaKind] = [:]
     var proposals: [URL: MovieProposal] = [:]
+    var seriesGroups: [String: SeriesGroup] = [:]
+    var episodeProposals: [URL: EpisodeProposal] = [:]
     var isScanning = false
     var isMatching = false
     var progress: (done: Int, total: Int) = (0, 0)
@@ -58,30 +93,51 @@ final class ScanModel {
             Task { @MainActor in self.progress = (done, total) }
         }
         items = result
-        proposals = proposals.filter { key, _ in result.contains { $0.url == key } }
+        let present = Set(result.map(\.url))
+        proposals = proposals.filter { present.contains($0.key) }
+        episodeProposals = episodeProposals.filter { present.contains($0.key) }
+        kindOverrides = kindOverrides.filter { present.contains($0.key) }
         lastScannedFolder = path
         if result.isEmpty { errorMessage = "No MKV files in \(path)." }
     }
 
+    // MARK: - Types
+
+    func kind(of item: ScanItem) -> MediaKind? {
+        kindOverrides[item.url] ?? item.classification?.kind
+    }
+
+    func setKind(_ kind: MediaKind?, for urls: Set<URL>) {
+        for url in urls {
+            kindOverrides[url] = kind
+            if kind != .movie { proposals[url] = nil }
+            if kind != .episode { episodeProposals[url] = nil }
+        }
+    }
+
+    var movieItems: [ScanItem] { items.filter { kind(of: $0) == .movie } }
+    var episodeItems: [ScanItem] { items.filter { kind(of: $0) == .episode } }
+    var hasMatchableItems: Bool { !movieItems.isEmpty || !episodeItems.isEmpty }
+
     // MARK: - Match
 
-    var movieItems: [ScanItem] { items.filter { $0.classification?.kind == .movie } }
-
-    /// Looks up every movie on TMDB and picks the best candidate.
-    func matchMovies(settings: AppSettings) async {
+    func matchAll(settings: AppSettings) async {
         guard !isMatching else { return }
+        errorMessage = nil
+        isMatching = true
+        defer { isMatching = false }
+        progress = (0, movieItems.count + episodeItems.count)
+        if !movieItems.isEmpty { await matchMovies(settings: settings) }
+        if !episodeItems.isEmpty { await matchEpisodes(settings: settings) }
+    }
+
+    private func matchMovies(settings: AppSettings) async {
         guard !settings.tmdbKey.isEmpty else {
             errorMessage = TMDBError.missingKey.localizedDescription
             return
         }
-        errorMessage = nil
-        isMatching = true
-        defer { isMatching = false }
-
         let database = TMDBClient(key: settings.tmdbKey)
-        let movies = movieItems
-        progress = (0, movies.count)
-        for item in movies {
+        for item in movieItems {
             var proposal = proposals[item.url] ?? MovieProposal()
             if proposal.edition.isEmpty {
                 proposal.edition = Edition.detect(in: [item.info?.containerTitle, item.url.lastPathComponent]
@@ -97,7 +153,7 @@ final class ScanModel {
                 proposal.candidates = candidates
                 proposal.selectedID = candidates.first?.id
                 proposal.include = MovieMatcher.confidence(candidates) >= Classifier.askThreshold
-                proposal.error = candidates.isEmpty ? "No TMDB match. Search text: \(item.label.title)" : nil
+                proposal.error = candidates.isEmpty ? "No TMDB match for \"\(item.label.title)\"" : nil
             } catch {
                 proposal.error = error.localizedDescription
                 if (error as? TMDBError) == .invalidKey {
@@ -107,28 +163,167 @@ final class ScanModel {
                 }
             }
             proposals[item.url] = proposal
-            progress = (progress.done + 1, movies.count)
+            progress = (progress.done + 1, progress.total)
         }
     }
 
+    static func groupKey(for item: ScanItem) -> String {
+        Edition.strip(item.label.title).lowercased() + "#" + String(item.label.season ?? 1)
+    }
+
+    private func matchEpisodes(settings: AppSettings) async {
+        guard !settings.tvdbKey.isEmpty else {
+            errorMessage = TVDBError.missingKey.localizedDescription
+            return
+        }
+        let database = TVDBClient(apiKey: settings.tvdbKey)
+        let groups = Dictionary(grouping: episodeItems, by: ScanModel.groupKey(for:))
+        for (key, members) in groups.sorted(by: { $0.key < $1.key }) {
+            let first = members[0]
+            let query = Edition.strip(first.label.title)
+            var group = SeriesGroup(key: key, query: query, season: first.label.season ?? 1,
+                                    year: first.label.year,
+                                    language: SeriesMatcher.language(for: first.quality))
+            do {
+                group.candidates = try await SeriesMatcher.match(query: query, year: group.year, database: database)
+                if let remembered = settings.seriesChoices[query.lowercased()],
+                   group.candidates.contains(where: { $0.id == remembered }) {
+                    group.selectedID = remembered
+                    group.seriesConfidence = 1
+                } else {
+                    group.selectedID = group.candidates.first?.id
+                    group.seriesConfidence = SeriesMatcher.confidence(group.candidates)
+                }
+                if group.candidates.isEmpty { group.error = "No TheTVDB match for \"\(query)\"" }
+                seriesGroups[key] = group
+                await loadEpisodes(groupKey: key, settings: settings, database: database)
+            } catch {
+                group.error = error.localizedDescription
+                seriesGroups[key] = group
+                if (error as? TVDBError) == .invalidKey {
+                    errorMessage = error.localizedDescription
+                    return
+                }
+            }
+            progress = (progress.done + members.count, progress.total)
+        }
+    }
+
+    /// The user picked another series for a group: remember it and number the files again.
+    func selectSeries(_ id: Int, groupKey: String, settings: AppSettings) async {
+        guard var group = seriesGroups[groupKey] else { return }
+        group.selectedID = id
+        group.seriesConfidence = 1
+        seriesGroups[groupKey] = group
+        settings.seriesChoices[group.query.lowercased()] = id
+        await loadEpisodes(groupKey: groupKey, settings: settings, database: TVDBClient(apiKey: settings.tvdbKey))
+    }
+
+    private func loadEpisodes(groupKey: String, settings: AppSettings, database: SeriesDatabase) async {
+        guard var group = seriesGroups[groupKey], let series = group.selected else { return }
+        do {
+            group.episodes = try await database.episodes(seriesID: series.id, order: settings.episodeOrder,
+                                                         language: group.language)
+            group.error = nil
+        } catch {
+            group.episodes = []
+            group.error = error.localizedDescription
+        }
+        seriesGroups[groupKey] = group
+        assignEpisodes(groupKey: groupKey)
+    }
+
+    private func assignEpisodes(groupKey: String) {
+        guard let group = seriesGroups[groupKey] else { return }
+        let members = episodeItems.filter { ScanModel.groupKey(for: $0) == groupKey }
+        let files = members.map {
+            EpisodeFile(id: $0.url.path, disc: $0.label.disc, titleIndex: $0.label.titleIndex,
+                        duration: $0.info?.duration ?? 0)
+        }
+        let result = EpisodeAssigner.assign(files: files, season: group.season, episodes: group.episodes)
+        for item in members {
+            let assignment = result[item.url.path]
+            let confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)
+            var notes = assignment?.notes ?? []
+            if group.seriesConfidence < Classifier.askThreshold, group.selected != nil {
+                notes.insert("Several series fit \"\(group.query)\": check the series", at: 0)
+            }
+            episodeProposals[item.url] = EpisodeProposal(
+                groupKey: groupKey, episodeID: assignment?.episode?.id,
+                include: assignment?.episode != nil && confidence >= Classifier.askThreshold,
+                confidence: confidence, notes: notes)
+        }
+    }
+
+    func selectEpisode(_ id: Int?, for item: ScanItem) {
+        guard var proposal = episodeProposals[item.url] else { return }
+        proposal.episodeID = id
+        proposal.chosenByHand = true
+        proposal.include = id != nil
+        episodeProposals[item.url] = proposal
+    }
+
     func confidence(for item: ScanItem) -> Double? {
+        if let proposal = episodeProposals[item.url] {
+            return proposal.chosenByHand ? 1 : proposal.confidence
+        }
         guard let proposal = proposals[item.url], !proposal.candidates.isEmpty else { return nil }
-        guard proposal.selectedID == proposal.candidates.first?.id else { return 1 } // chosen by hand
+        guard proposal.selectedID == proposal.candidates.first?.id else { return 1 }
         return MovieMatcher.confidence(proposal.candidates)
+    }
+
+    func isIncluded(_ item: ScanItem) -> Bool {
+        episodeProposals[item.url]?.include ?? proposals[item.url]?.include ?? false
+    }
+
+    func setIncluded(_ include: Bool, for item: ScanItem) {
+        if episodeProposals[item.url] != nil {
+            episodeProposals[item.url]?.include = include
+        } else {
+            proposals[item.url]?.include = include
+        }
+    }
+
+    func matchError(for item: ScanItem) -> String? {
+        if let proposal = episodeProposals[item.url] {
+            return seriesGroups[proposal.groupKey]?.error ?? (proposal.episodeID == nil ? proposal.notes.first : nil)
+        }
+        return proposals[item.url]?.error
+    }
+
+    func hasProposal(_ item: ScanItem) -> Bool {
+        episodeProposals[item.url] != nil || proposals[item.url] != nil
     }
 
     // MARK: - Names
 
+    func episode(for item: ScanItem) -> EpisodeInfo? {
+        guard let proposal = episodeProposals[item.url], let id = proposal.episodeID,
+              let group = seriesGroups[proposal.groupKey] else { return nil }
+        return group.episodes.first { $0.id == id }
+    }
+
     func newName(for item: ScanItem) -> String? {
-        guard let proposal = proposals[item.url], let movie = proposal.selected, let quality = item.quality
-        else { return nil }
+        guard let quality = item.quality else { return nil }
+        if let proposal = episodeProposals[item.url] {
+            guard let group = seriesGroups[proposal.groupKey], let series = group.selected,
+                  let episode = episode(for: item) else { return nil }
+            return nameBuilder.episodeName(series: series.name, year: series.year, season: episode.season,
+                                           episode: episode.number, title: episode.name, quality: quality)
+        }
+        guard let proposal = proposals[item.url], let movie = proposal.selected else { return nil }
         return nameBuilder.movieName(title: movie.title, year: movie.year,
                                      edition: proposal.edition, quality: quality)
     }
 
     func operations(for item: ScanItem) -> [RenameOperation] {
-        guard let name = newName(for: item), let movie = proposals[item.url]?.selected else { return [] }
-        // Phase 2 renames inside the scanned folder; moving into the library follows in phase 4.
+        guard let name = newName(for: item) else { return [] }
+        if episodeProposals[item.url] != nil {
+            // Episodes are renamed where they are; sorting into series folders follows in phase 4.
+            return FilePlanner.operations(for: item.url, name: name, in: item.url.deletingLastPathComponent())
+        }
+        guard let movie = proposals[item.url]?.selected else { return [] }
+        // Movies get their own folder in the scanned folder; moving into the library follows in phase 4.
         let root = URL(fileURLWithPath: lastScannedFolder ?? item.url.deletingLastPathComponent().path)
         return MoviePlanner.operations(for: item.url, name: name,
                                        folderName: nameBuilder.movieFolder(name: name, tmdbID: movie.id),
@@ -136,7 +331,7 @@ final class ScanModel {
     }
 
     var plannedOperations: [RenameOperation] {
-        items.filter { proposals[$0.url]?.include == true }.flatMap(operations(for:))
+        items.filter(isIncluded).flatMap(operations(for:))
     }
 
     var problems: [RenameProblem] { Renamer.validate(plannedOperations) }
@@ -153,9 +348,7 @@ final class ScanModel {
             errorMessage = error.localizedDescription
         }
         canUndo = renamer.lastUndoable() != nil
-        let keep = proposals
         await scan(settings: settings)
-        proposals = keep.filter { key, _ in items.contains { $0.url == key } }
     }
 
     func undoLast(settings: AppSettings) async {

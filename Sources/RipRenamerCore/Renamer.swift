@@ -183,14 +183,13 @@ public struct Renamer: Sendable {
     }
 }
 
-public enum MoviePlanner {
+public enum FilePlanner {
     /// Subtitle and other files next to a video that share its name and move with it.
     public static let sidecarExtensions: Set<String> = ["srt", "sub", "idx", "ass", "ssa", "sup", "nfo"]
 
-    /// Plans "<inbox>/<name> [tmdbid-N]/<name>.mkv" plus matching sidecar files.
-    public static func operations(for file: URL, name: String, folderName: String,
-                                  targetRoot: URL, fileManager: FileManager = .default) -> [RenameOperation] {
-        let folder = targetRoot.appendingPathComponent(folderName, isDirectory: true)
+    /// Plans "<folder>/<name>.<ext>" for a video plus its sidecar files ("movie.de.srt" keeps ".de").
+    public static func operations(for file: URL, name: String, in folder: URL,
+                                  fileManager: FileManager = .default) -> [RenameOperation] {
         var operations = [RenameOperation(
             source: file,
             destination: folder.appendingPathComponent(name).appendingPathExtension(file.pathExtension))]
@@ -202,12 +201,23 @@ public enum MoviePlanner {
         where sibling != file && sidecarExtensions.contains(sibling.pathExtension.lowercased()) {
             let siblingStem = sibling.deletingPathExtension().lastPathComponent
             guard siblingStem == stem || siblingStem.hasPrefix(stem + ".") else { continue }
-            // Keep language suffixes such as ".de" in "movie.de.srt".
             let suffix = String(siblingStem.dropFirst(stem.count))
             operations.append(RenameOperation(
                 source: sibling,
                 destination: folder.appendingPathComponent(name + suffix).appendingPathExtension(sibling.pathExtension)))
         }
         return operations
+    }
+}
+
+public enum MoviePlanner {
+    public static var sidecarExtensions: Set<String> { FilePlanner.sidecarExtensions }
+
+    /// Plans "<targetRoot>/<name> [tmdbid-N]/<name>.mkv" plus matching sidecar files.
+    public static func operations(for file: URL, name: String, folderName: String,
+                                  targetRoot: URL, fileManager: FileManager = .default) -> [RenameOperation] {
+        FilePlanner.operations(for: file, name: name,
+                               in: targetRoot.appendingPathComponent(folderName, isDirectory: true),
+                               fileManager: fileManager)
     }
 }
