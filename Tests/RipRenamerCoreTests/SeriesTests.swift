@@ -174,6 +174,19 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
         #expect(result["d1t2"]?.episode?.id == 2)
     }
 
+    @Test func clearCreditsOutweighWrongListedRuntime() {
+        // The file is 62 min. Special 2 is listed with 73 min, special 1 with 61 min, but the credits say special 2.
+        let list = [
+            EpisodeInfo(id: 1, season: 0, number: 1, name: "Fits the length", runtime: 61, aired: "2023-12-09"),
+            EpisodeInfo(id: 2, season: 0, number: 2, name: "Fits the credits", runtime: 73, aired: "2010-01-01"),
+        ]
+        let images = ["d1t0": ImageEvidence.FileEvidence(similarity: [2: 1, 1: 0.3], strength: 0.5)]
+        let result = EpisodeAssigner.assign(files: [file(1, 0, minutes: 62)], season: 0, episodes: list, images: images)
+        #expect(result["d1t0"]?.episode?.id == 2)
+        #expect(result["d1t0"]?.likelyExtra == false)
+        #expect(result["d1t0"]?.ranking.first?.contains("<- chosen") == true)
+    }
+
     @Test func specialsCandidatesSkipShorts() {
         let list = [
             EpisodeInfo(id: 1, season: 0, number: 9, runtime: 61),

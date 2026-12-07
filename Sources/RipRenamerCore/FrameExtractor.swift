@@ -31,16 +31,18 @@ public struct FrameExtractor: Sendable {
         return await extract(file, start: start, length: length, spacing: spacing, width: 320, suffix: "k")
     }
 
-    /// Frames for reading the credits: the opening minutes ("Written by", "Directed by") and the end
-    /// credits (cast). Larger, so the text can be read.
-    public func creditFrames(for file: URL, duration: TimeInterval) async -> [URL] {
-        var frames = await extract(file, start: 0, length: min(duration, FrameExtractor.openingCredits),
-                                   spacing: 1, width: 1280, suffix: "c1")
-        if duration > FrameExtractor.openingCredits + FrameExtractor.endCredits {
-            frames += await extract(file, start: duration - FrameExtractor.endCredits, length: nil,
-                                    spacing: 1, width: 1280, suffix: "c2")
-        }
-        return frames
+    /// Frames from the opening minutes, where series show "Written by" and "Directed by".
+    /// Key frames at most every 2 seconds, large enough to read the text.
+    public func openingCreditFrames(for file: URL, duration: TimeInterval) async -> [URL] {
+        await extract(file, start: 0, length: min(duration, FrameExtractor.openingCredits),
+                      spacing: 2, width: 1280, suffix: "c1s2")
+    }
+
+    /// Frames from the end credits (the cast). Empty for very short files.
+    public func endCreditFrames(for file: URL, duration: TimeInterval) async -> [URL] {
+        guard duration > FrameExtractor.openingCredits + FrameExtractor.endCredits else { return [] }
+        return await extract(file, start: duration - FrameExtractor.endCredits, length: nil,
+                             spacing: 2, width: 1280, suffix: "c2s2")
     }
 
     /// Seconds searched for opening and end credits.

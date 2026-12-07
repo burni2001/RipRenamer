@@ -68,6 +68,8 @@ struct EpisodeProposal: Equatable {
     var chosenByHand = false
     /// The file fits no episode: probably a bonus feature ripped by mistake.
     var likelyExtra = false
+    /// Best candidates with their partial scores (shown in the report).
+    var ranking: [String] = []
 }
 
 @MainActor
@@ -338,12 +340,22 @@ final class ScanModel {
         if !credits.isEmpty {
             for (index, item) in members.enumerated() {
                 statusText = "Reading credits of file \(index + 1) of \(members.count)…"
-                let extractStart = ContinuousClock.now
-                let frames = await extractor.creditFrames(for: item.url, duration: item.info?.duration ?? 0)
-                lap("Credits: extract frames", since: extractStart, detail: "\(item.url.lastPathComponent), \(frames.count) frames")
-                let ocrStart = ContinuousClock.now
-                let lines = await CreditReader.lines(in: frames)
-                lap("Credits: text recognition", since: ocrStart, detail: "\(item.url.lastPathComponent), \(lines.count) lines")
+                // The opening usually settles it; the end credits (cast) are only read when it doesn't.
+                let duration = item.info?.duration ?? 0
+                let name = item.url.lastPathComponent
+                var lines: [String] = []
+                for (part, isEnd) in [("opening", false), ("end credits", true)] {
+                    if isEnd, let evidence = CreditMatcher.evidence(CreditMatcher.scores(text: lines, credits: credits)),
+                       evidence.strength >= 0.6 { break }
+                    let extractStart = ContinuousClock.now
+                    let frames = isEnd ? await extractor.endCreditFrames(for: item.url, duration: duration)
+                                       : await extractor.openingCreditFrames(for: item.url, duration: duration)
+                    lap("Credits: extract frames", since: extractStart, detail: "\(name), \(part), \(frames.count) frames")
+                    let ocrStart = ContinuousClock.now
+                    let found = await CreditReader.lines(in: frames)
+                    lap("Credits: text recognition", since: ocrStart, detail: "\(name), \(part), \(found.count) lines")
+                    lines += found
+                }
                 let scores = CreditMatcher.scores(text: lines, credits: credits)
                 let evidence = CreditMatcher.evidence(scores)
                 seriesGroups[groupKey]?.credits[item.url.path] = evidence
@@ -411,7 +423,8 @@ final class ScanModel {
             episodeProposals[item.url] = EpisodeProposal(
                 groupKey: groupKey, episodeID: assignment?.episode?.id,
                 include: assignment?.episode != nil && confidence >= Classifier.askThreshold,
-                confidence: confidence, notes: notes, likelyExtra: assignment?.likelyExtra ?? false)
+                confidence: confidence, notes: notes, likelyExtra: assignment?.likelyExtra ?? false,
+                ranking: assignment?.ranking ?? [])
         }
     }
 

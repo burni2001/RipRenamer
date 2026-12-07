@@ -21,7 +21,8 @@ if arguments[0] == "--credits" {
         let file = URL(fileURLWithPath: path)
         let duration = (try? await probe.probe(file))?.duration ?? 0
         let start = Date()
-        let frames = await extractor.creditFrames(for: file, duration: duration)
+        let frames = await extractor.openingCreditFrames(for: file, duration: duration)
+            + (await extractor.endCreditFrames(for: file, duration: duration))
         let extracted = Date()
         #if canImport(Vision)
         let lines = await CreditReader.lines(in: frames)

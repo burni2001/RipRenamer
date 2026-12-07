@@ -118,6 +118,7 @@ extension ScanModel {
             out.append("episode match: " + (episode(for: item).map { Format.episode($0) } ?? "none")
                        + " (confidence \(Int(proposal.confidence * 100)) %\(proposal.chosenByHand ? ", chosen by hand" : ""))")
             if proposal.likelyExtra { out.append("  flagged as a likely extra") }
+            for line in proposal.ranking { out.append("  rank: \(line)") }
             for note in proposal.notes { out.append("  note: \(note)") }
             if let evidence = group?.evidence[item.url.path] {
                 let top = evidence.similarity.sorted { $0.value > $1.value }.prefix(3).map { id, value -> String in

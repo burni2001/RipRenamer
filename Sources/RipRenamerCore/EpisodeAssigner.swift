@@ -22,8 +22,12 @@ public struct EpisodeAssignment: Sendable, Equatable {
     /// The file fits no episode of the season: its length is off and no credits or frames point to one.
     /// Typically a bonus feature that was ripped by mistake.
     public var likelyExtra: Bool
+    /// The best candidates with their partial scores, for the report: why this episode and not another.
+    public var ranking: [String]
 
-    public init(episode: EpisodeInfo?, confidence: Double, notes: [String] = [], likelyExtra: Bool = false) {
+    public init(episode: EpisodeInfo?, confidence: Double, notes: [String] = [], likelyExtra: Bool = false,
+                ranking: [String] = []) {
+        self.ranking = ranking
         self.episode = episode
         self.confidence = confidence
         self.notes = notes
@@ -78,8 +82,11 @@ public enum EpisodeAssigner {
                 } else {
                     orderScore = 0.2 // a special can sit anywhere on a disc
                 }
-                let runtime = runtimeScore(file: file, episode: episode)
+                var runtime = runtimeScore(file: file, episode: episode)
                 let image = evidence?.similarity[episode.id]
+                // Listed runtimes are often off (TheTVDB especially, for specials). Credits or frames that
+                // clearly point to one episode outweigh a length mismatch.
+                if let image, image >= 0.99, (evidence?.strength ?? 0) >= 0.5 { runtime = max(runtime, 0.6) }
                 row.append(combine(order: orderScore, runtime: runtime, image: image, strength: evidence?.strength ?? 0))
                 partRow.append((orderScore, runtime, image))
             }
@@ -146,8 +153,14 @@ public enum EpisodeAssigner {
                              + (lengthOff ? "its length fits no episode" : "no credits or frames match an episode")
                              + ". Right-click → Ignore if it is one.")
             }
+            let ranking = scores[fileIndex].enumerated().sorted { $0.element > $1.element }.prefix(4).map { offset, total in
+                let p = parts[fileIndex][offset]
+                return String(format: "%@ %.2f (order %.2f, length %.2f, evidence %@)%@", candidates[offset].code, total,
+                              p.order, p.runtime, p.image.map { String(format: "%.2f", $0) } ?? "-",
+                              offset == episodeIndex ? " <- chosen" : "")
+            }
             result[file.id] = EpisodeAssignment(episode: episode, confidence: confidence, notes: notes,
-                                                likelyExtra: likelyExtra)
+                                                likelyExtra: likelyExtra, ranking: ranking)
         }
         return result
     }
@@ -222,8 +235,8 @@ public enum EpisodeAssigner {
         return seasonEpisodes + nearbySpecials(episodes: episodes, season: seasonEpisodes)
     }
 
-    /// Minutes a file may differ from a special's runtime to be considered for it.
-    public static let specialLengthWindow: Double = 8
+    /// Minutes a file may differ from a special's runtime to be considered for it (listed runtimes of specials are unreliable).
+    public static let specialLengthWindow: Double = 15
 
     /// Specials (season 0) that aired shortly before, during or after the season.
     static func nearbySpecials(episodes: [EpisodeInfo], season: [EpisodeInfo]) -> [EpisodeInfo] {
