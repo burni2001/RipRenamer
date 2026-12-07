@@ -202,13 +202,30 @@ public enum EpisodeAssigner {
                     notes.append("Earlier discs are missing, so the position is a guess")
                 }
             }
-            if part.runtime < 1, part.runtime > 0, let runtime = episode.runtime {
+            let pointsHere = (part.image ?? 0) >= 0.99 && (images[file.id]?.strength ?? 0) >= 0.5
+            if part.runtime < 1, part.runtime > 0, !pointsHere, let runtime = episode.runtime {
                 confidence = min(confidence, 0.6)
                 notes.append("Length \(Int((file.duration / 60).rounded())) min, listed runtime \(runtime) min")
             }
             if part.runtime == 0, let runtime = episode.runtime {
                 confidence = min(confidence, 0.4)
                 notes.append("Length \(Int((file.duration / 60).rounded())) min, listed runtime \(runtime) min")
+            }
+            // Frames must clearly prefer this episode over the others, not just slightly.
+            if let image = part.image, (images[file.id]?.strength ?? 0) >= 0.5 {
+                let others = parts[fileIndex].enumerated().filter { $0.offset != episodeIndex }.compactMap(\.element.image).max() ?? 0
+                if image - others < 0.2 {
+                    confidence = min(confidence, 0.6)
+                    notes.append("Credits and frames don't clearly separate this episode from others")
+                }
+            }
+            // Two files that both point to the same episode can't both be right.
+            let contested = parts.enumerated().contains { index, row in
+                index != fileIndex && (row[episodeIndex].image ?? 0) >= 0.99 && (images[ordered[index].id]?.strength ?? 0) >= 0.5
+            }
+            if contested, pointsHere {
+                confidence = min(confidence, 0.5)
+                notes.append("Another file points to this episode as well")
             }
             if episode.season == 0 { notes.append("Special") }
 
