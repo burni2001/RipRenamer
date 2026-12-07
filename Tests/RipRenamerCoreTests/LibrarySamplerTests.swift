@@ -50,4 +50,22 @@ import Testing
         let other = LibrarySampler.sample(roots: [root], seasons: 2, maxFilesPerSeason: 4, seed: 8)
         #expect(other.count == 8)
     }
+
+    @Test func sampleFiltersBySeries() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("sampler-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        for series in ["Alpha (2001)", "Beta"] {
+            let folder = root.appendingPathComponent("\(series)/Season 1")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for episode in 1...4 {
+                let name = "\(series).S01E0\(episode).mkv"
+                FileManager.default.createFile(atPath: folder.appendingPathComponent(name).path, contents: Data())
+            }
+        }
+        let onlyBeta = LibrarySampler.sample(roots: [root], seasons: 2, maxFilesPerSeason: 4, seed: 1, series: "beta")
+        #expect(!onlyBeta.isEmpty)
+        #expect(onlyBeta.allSatisfy { $0.series == "Beta" })
+        let unfiltered = LibrarySampler.sample(roots: [root], seasons: 2, maxFilesPerSeason: 4, seed: 1)
+        #expect(Set(unfiltered.map(\.series)) == ["Alpha", "Beta"])
+    }
 }

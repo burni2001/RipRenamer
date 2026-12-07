@@ -16,6 +16,8 @@ final class AppSettings {
     /// TheTVDB series the user picked per search text, e.g. "doctor who" → 78804.
     var seriesChoices: [String: Int] { didSet { defaults.set(seriesChoices, forKey: Keys.seriesChoices) } }
 
+    /// If set, the library test draws its seasons only from this series (e.g. "Futurama").
+    var benchmarkSeries: String { didSet { defaults.set(benchmarkSeries, forKey: Keys.benchmarkSeries) } }
     /// Episode order found per series (TheTVDB ID as text → "default" or "dvd").
     var seriesOrders: [String: String] { didSet { defaults.set(seriesOrders, forKey: Keys.seriesOrders) } }
 
@@ -36,6 +38,7 @@ final class AppSettings {
         compareStills = defaults.object(forKey: Keys.compareStills) as? Bool ?? true
         episodeOrder = EpisodeOrder(rawValue: defaults.string(forKey: Keys.order) ?? "") ?? .auto
         seriesChoices = defaults.dictionary(forKey: Keys.seriesChoices) as? [String: Int] ?? [:]
+        benchmarkSeries = defaults.string(forKey: Keys.benchmarkSeries) ?? ""
         seriesOrders = defaults.dictionary(forKey: Keys.seriesOrders) as? [String: String] ?? [:]
         tmdbKey = Keychain.load(account: Keys.tmdbAccount) ?? ""
         tvdbKey = Keychain.load(account: Keys.tvdbAccount) ?? ""
@@ -50,6 +53,7 @@ final class AppSettings {
         static let compareStills = "compareStills"
         static let seriesChoices = "seriesChoices"
         static let seriesOrders = "seriesOrders"
+        static let benchmarkSeries = "benchmarkSeries"
         static let tmdbAccount = "tmdb-api-key"
         static let tvdbAccount = "tvdb-api-key"
     }

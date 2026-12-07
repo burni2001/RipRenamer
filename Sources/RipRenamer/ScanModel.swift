@@ -192,9 +192,12 @@ final class ScanModel {
         progress = (0, 0)
         defer { isScanning = false }
         let usedSeed = seed ?? UInt64.random(in: 1...UInt64.max)
-        let sample = LibrarySampler.sample(roots: roots, seasons: seasons, maxFilesPerSeason: maxFiles, seed: usedSeed)
+        let sample = LibrarySampler.sample(roots: roots, seasons: seasons, maxFilesPerSeason: maxFiles, seed: usedSeed,
+                                         series: settings.benchmarkSeries.trimmingCharacters(in: .whitespaces))
         guard !sample.isEmpty else {
-            errorMessage = "No named episode files (S01E02) found in the series folders. Are the volumes mounted?"
+            errorMessage = settings.benchmarkSeries.isEmpty
+                ? "No named episode files (S01E02) found in the series folders. Are the volumes mounted?"
+                : "No named episode files (S01E02) of \"\(settings.benchmarkSeries)\" found in the series folders. Check the spelling in Settings → Series."
             return
         }
         statusText = "Reading \(sample.count) library files…"

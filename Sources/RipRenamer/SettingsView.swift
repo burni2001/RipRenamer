@@ -48,6 +48,7 @@ struct SettingsView: View {
                             Text(order.title).tag(order)
                         }
                     }
+                    TextField("Test only this series (optional)", text: $settings.benchmarkSeries, prompt: Text("e.g. Futurama"))
                     Toggle("Read credits and compare frames with episode stills", isOn: $settings.compareStills)
                     if !settings.seriesChoices.isEmpty {
                         LabeledContent("Remembered series", value: "\(settings.seriesChoices.count)")

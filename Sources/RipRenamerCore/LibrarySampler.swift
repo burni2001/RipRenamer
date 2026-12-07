@@ -45,13 +45,14 @@ public enum LibrarySampler {
 
     /// Picks `seasons` random seasons (with at least two episodes) from the series folders and up to
     /// `maxFilesPerSeason` random episodes of each. The same seed gives the same sample.
-    public static func sample(roots: [URL], seasons: Int, maxFilesPerSeason: Int, seed: UInt64,
+    public static func sample(roots: [URL], seasons: Int, maxFilesPerSeason: Int, seed: UInt64, series only: String? = nil,
                               fileManager: FileManager = .default) -> [SampledFile] {
         var groups: [String: [SampledFile]] = [:]
         for root in roots {
             for file in Scanner.findVideos(in: root, fileManager: fileManager) {
                 guard let number = parseEpisode(fileName: file.lastPathComponent) else { continue }
                 let series = series(of: file)
+                if let only, !only.isEmpty, CreditMatcher.normalize(series.name) != CreditMatcher.normalize(only) { continue }
                 let key = "\(file.deletingLastPathComponent().path)#\(number.season)"
                 groups[key, default: []].append(SampledFile(url: file, series: series.name, year: series.year,
                                                             season: number.season, episode: number.episode))
