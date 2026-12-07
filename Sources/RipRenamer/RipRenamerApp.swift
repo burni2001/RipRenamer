@@ -30,6 +30,11 @@ struct RipRenamerApp: App {
                     .disabled(model.items.isEmpty)
             }
             CommandGroup(after: .newItem) {
+                Button("Test Recognition on Library Samples") {
+                    Task { await model.startBenchmark(settings: settings) }
+                }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+                .disabled(model.isScanning || model.isMatching)
                 Button("Scan Inbox") { Task { await model.scan(settings: settings) } }
                     .keyboardShortcut("r")
                     .disabled(model.isScanning)

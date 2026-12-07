@@ -64,6 +64,12 @@ public enum Scanner {
         return items
     }
 
+    /// Probes the given files without classifying them (for tests against known files).
+    public static func probeFiles(_ files: [URL], probe: FFProbe, maxConcurrent: Int = 4,
+                                  progress: (@Sendable (Int, Int) -> Void)? = nil) async -> [ScanItem] {
+        await probeAll(files, probe: probe, maxConcurrent: maxConcurrent, progress: progress)
+    }
+
     static func probeAll(_ files: [URL], probe: FFProbe, maxConcurrent: Int,
                          progress: (@Sendable (Int, Int) -> Void)?) async -> [ScanItem] {
         var results = [ScanItem?](repeating: nil, count: files.count)

@@ -21,6 +21,8 @@ Phase 3 of 5: movies (TMDB) and episodes (TheTVDB) are matched and renamed.
 - Right-click a file to treat it as movie, episode or ignore it.
 - **Copy Report** (toolbar, or ⇧⌘C) copies a text report of the files the app didn't recognize or isn't sure about: label parsing, tracks, classification, candidates, notes and the evidence used. Paste it into a bug report or chat. It contains file names and metadata only, never API keys. Right-click gives a report for the selected files, and the toolbar menu one for all files.
 
+- **Test Recognition on Library Samples** (menu, ⇧⌘T) benchmarks recognition against your existing library: it picks 3 random seasons, up to 8 episodes each, ignores the file names, and uses the `SxxExx` in the file name as the answer key. Renaming is disabled during the test.
+
 Moving into the library folders (phase 4) follows.
 
 ## Developer tool

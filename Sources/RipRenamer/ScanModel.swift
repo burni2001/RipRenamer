@@ -58,6 +58,13 @@ struct TimingEntry: Equatable {
     var detail: String = ""
 }
 
+/// A test run on the user's own named library files: the answer key for each file.
+struct BenchmarkRun: Equatable {
+    var seed: UInt64
+    var truth: [URL: SampledFile]
+    var seasonCount: Int
+}
+
 /// The user's choices for one episode file.
 struct EpisodeProposal: Equatable {
     var groupKey: String
@@ -86,6 +93,8 @@ final class ScanModel {
     var errorMessage: String?
     var infoMessage: String?
     var statusText: String?
+    /// Set while a library sample is loaded: renaming is switched off, the file names are the answer key.
+    var benchmark: BenchmarkRun?
     /// Durations of the last scan and match run, listed in the report.
     var timings: [TimingEntry] = []
 
@@ -130,6 +139,7 @@ final class ScanModel {
         progress = (0, 0)
         defer { isScanning = false }
         timings = []
+        benchmark = nil
         let scanStart = ContinuousClock.now
 
         let result = await Scanner.scan(folder: URL(fileURLWithPath: path), probe: probe) { done, total in
@@ -143,6 +153,96 @@ final class ScanModel {
         lastScannedFolder = path
         lap("Scan (ffprobe)", since: scanStart, detail: "\(result.count) files")
         if result.isEmpty { errorMessage = "No MKV files in \(path)." }
+    }
+
+    // MARK: - Benchmark
+
+    /// Loads random seasons from the series library as if they were fresh rips: the label says only the
+    /// series name and season, titles are shuffled so disc order tells nothing, and the file names are hidden
+    /// from the recognition. Then Match shows how well the content-based criteria do. Nothing is renamed.
+    func startBenchmark(settings: AppSettings, seasons: Int = 3, maxFiles: Int = 8, seed: UInt64? = nil) async {
+        guard !isScanning else { return }
+        errorMessage = nil
+        guard let probe = FFProbe.locate(override: settings.ffprobePath) else {
+            errorMessage = FFProbeError.toolNotFound.localizedDescription
+            return
+        }
+        let roots = settings.seriesFolders.map { URL(fileURLWithPath: $0) }
+        isScanning = true
+        progress = (0, 0)
+        defer { isScanning = false }
+        let usedSeed = seed ?? UInt64.random(in: 1...UInt64.max)
+        let sample = LibrarySampler.sample(roots: roots, seasons: seasons, maxFilesPerSeason: maxFiles, seed: usedSeed)
+        guard !sample.isEmpty else {
+            errorMessage = "No named episode files (S01E02) found in the series folders. Are the volumes mounted?"
+            return
+        }
+        statusText = "Reading \(sample.count) library files…"
+        let probed = await Scanner.probeFiles(sample.map(\.url), probe: probe) { done, total in
+            Task { @MainActor in self.progress = (done, total) }
+        }
+        statusText = nil
+
+        var truth: [URL: SampledFile] = [:]
+        var random = SplitMix64(seed: usedSeed ^ 0xA5A5)
+        var built: [ScanItem] = []
+        for entry in sample {
+            guard var item = probed.first(where: { $0.url == entry.url }) else { continue }
+            truth[entry.url] = entry
+            // Only what a disc label would say; no container title, no file name, no title order.
+            item.label = DiscLabel(title: entry.series, year: entry.year, season: entry.season, disc: nil,
+                                   titleIndex: Int(random.next() % 1000))
+            item.classification = Classification(kind: .episode, confidence: 1, reasons: ["Library sample (test)"])
+            built.append(item)
+        }
+        items = built
+        proposals = [:]
+        episodeProposals = [:]
+        seriesGroups = [:]
+        kindOverrides = [:]
+        pendingSeriesChoices = []
+        timings = []
+        benchmark = BenchmarkRun(seed: usedSeed, truth: truth,
+                                 seasonCount: Set(sample.map { "\($0.series)#\($0.season)" }).count)
+        lastScannedFolder = "Library sample (test, nothing is renamed)"
+        infoMessage = "Test mode: \(built.count) library files from \(benchmark?.seasonCount ?? 0) seasons. Press Match; renaming is switched off. Scan leaves test mode."
+    }
+
+    /// Per file: does the found episode equal the one in the file name?
+    enum BenchmarkVerdict: String { case correct, wrong, none }
+
+    func verdict(for item: ScanItem) -> BenchmarkVerdict? {
+        guard let truth = benchmark?.truth[item.url], hasProposal(item) else { return nil }
+        guard let found = episode(for: item) else { return BenchmarkVerdict.none }
+        return found.season == truth.season && found.number == truth.episode ? .correct : .wrong
+    }
+
+    func benchmarkLines() -> [String] {
+        guard let run = benchmark else { return [] }
+        var out = ["Test on library files (seed \(run.seed), \(run.truth.count) files, \(run.seasonCount) seasons; "
+                   + "only series name and season were given, titles shuffled, file names hidden)"]
+        let results = items.compactMap { item -> (ScanItem, SampledFile, BenchmarkVerdict)? in
+            guard let truth = run.truth[item.url], let verdict = verdict(for: item) else { return nil }
+            return (item, truth, verdict)
+        }
+        guard !results.isEmpty else { return out + ["Not matched yet (press Match)."] }
+        let correct = results.filter { $0.2 == .correct }
+        let wrong = results.filter { $0.2 == .wrong }
+        let none = results.filter { $0.2 == .none }
+        let sure = results.filter { isIncluded($0.0) }
+        let sureWrong = sure.filter { $0.2 != .correct }
+        out.append("Correct \(correct.count) of \(results.count) (\(correct.count * 100 / results.count) %), wrong \(wrong.count), no result \(none.count)")
+        out.append("Pre-checked (would be renamed): \(sure.count), of which wrong or empty: \(sureWrong.count)"
+                   + (sureWrong.isEmpty ? " ✓" : "  <- these are the dangerous ones"))
+        let unsureRight = results.filter { !isIncluded($0.0) && $0.2 == .correct }
+        out.append("Correct but not pre-checked (confidence too low): \(unsureRight.count)")
+        for (item, truth, verdict) in results where verdict != .correct {
+            let found = episode(for: item).map(\.code) ?? "none"
+            out.append("  \(verdict.rawValue.uppercased()): \(item.url.lastPathComponent) -> expected "
+                       + String(format: "S%02dE%02d", truth.season, truth.episode) + ", found \(found), "
+                       + "confidence \(Int((confidence(for: item) ?? 0) * 100)) %, pre-checked \(isIncluded(item))")
+        }
+        return out
     }
 
     // MARK: - Types
@@ -504,7 +604,8 @@ final class ScanModel {
     }
 
     var plannedOperations: [RenameOperation] {
-        items.filter(isIncluded).flatMap(operations(for:))
+        guard benchmark == nil else { return [] } // files of the library sample are never renamed
+        return items.filter(isIncluded).flatMap(operations(for:))
     }
 
     var problems: [RenameProblem] { Renamer.validate(plannedOperations) }

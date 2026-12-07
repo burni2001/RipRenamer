@@ -88,6 +88,8 @@ struct ContentView: View {
                 .width(min: 200, ideal: 380)
             TableColumn("Type") { item in TypeBadge(item: item) }
                 .width(min: 90, ideal: 110)
+            TableColumn("Test") { item in BenchmarkCell(item: item) }
+                .width(min: 60, ideal: 90)
             TableColumn("Notes") { item in
                 Text(item.error ?? item.classification?.reasons.joined(separator: "; ") ?? "")
                     .foregroundStyle(item.error == nil ? Color.secondary : Color.red)
@@ -322,6 +324,27 @@ struct TypeBadge: View {
             .help("Confidence \(Int(classification.confidence * 100)) %")
         } else {
             Text("–")
+        }
+    }
+}
+
+
+/// In test mode: did the content-based recognition find the episode from the (hidden) file name?
+private struct BenchmarkCell: View {
+    @Environment(ScanModel.self) private var model
+    let item: ScanItem
+
+    var body: some View {
+        if let truth = model.benchmark?.truth[item.url] {
+            let key = String(format: "S%02dE%02d", truth.season, truth.episode)
+            switch model.verdict(for: item) {
+            case .correct: Label(key, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            case .wrong: Label(key, systemImage: "xmark.circle.fill").foregroundStyle(.red)
+            case .some(.none): Label(key, systemImage: "questionmark.circle").foregroundStyle(.orange)
+            case nil: Text(key).foregroundStyle(.secondary)
+            }
+        } else {
+            Text("")
         }
     }
 }

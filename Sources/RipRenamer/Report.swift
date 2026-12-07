@@ -9,6 +9,7 @@ extension ScanModel {
     /// Files the app isn't sure about: not recognized, no match, a low-confidence match, or errors.
     func needsAttention(_ item: ScanItem) -> Bool {
         if item.error != nil { return true }
+        if let verdict = verdict(for: item) { return verdict != .correct || !isIncluded(item) }
         guard let kind = kind(of: item) else { return true }
         switch kind {
         case .unknown:
@@ -41,6 +42,8 @@ extension ScanModel {
                    + "TMDB key: \(settings.tmdbKey.isEmpty ? "missing" : "set"), TheTVDB key: \(settings.tvdbKey.isEmpty ? "missing" : "set")")
         if let message = errorMessage { out.append("Last error: \(message)") }
         out.append(contentsOf: timingLines())
+        let bench = benchmarkLines()
+        if !bench.isEmpty { out.append(""); out.append(contentsOf: bench) }
         out.append("")
         if chosen.isEmpty { out.append("Nothing needs attention.") }
 
@@ -89,7 +92,11 @@ extension ScanModel {
     }
 
     private func lines(for item: ScanItem) -> [String] {
-        var out = ["## \(item.url.lastPathComponent)"]
+        var out = ["## \(benchmark == nil ? item.url.lastPathComponent : "library file (name hidden from the test): " + item.url.lastPathComponent)"]
+        if let truth = benchmark?.truth[item.url] {
+            out.append("answer key: " + String(format: "S%02dE%02d", truth.season, truth.episode)
+                       + " -> " + (verdict(for: item)?.rawValue ?? "not matched"))
+        }
         if let info = item.info {
             out.append("length \(Format.duration(info.duration)), \(ByteCountFormatter.string(fromByteCount: info.fileSize, countStyle: .file))"
                        + (info.containerTitle.map { ", disc name \"\($0)\"" } ?? ""))
