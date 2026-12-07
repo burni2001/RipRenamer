@@ -29,7 +29,7 @@ Moving into the library folders (phase 4) follows.
 ## Data sources
 
 - This product uses the TMDB API but is not endorsed or certified by TMDB. [themoviedb.org](https://www.themoviedb.org)
-- Metadata provided by TheTVDB. Please consider adding missing information or subscribing. [thetvdb.com](https://thetvdb.com)
+- [Metadata provided by TheTVDB. Please consider adding missing information or subscribing.](https://thetvdb.com/subscribe)
 
 ## Requirements
 

@@ -38,10 +38,15 @@ struct RipRenamerApp: App {
     }
 
     private func showAbout() {
-        let credits = NSAttributedString(
-            string: "Created by Börni (burni2001)\n\n\(TMDB.attribution)\n\(TheTVDB.attribution)",
+        let credits = NSMutableAttributedString(
+            string: "Created by Börni (burni2001)\n\n\(TMDB.attribution)\n",
             attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)]
         )
+        credits.append(NSAttributedString(
+            string: TheTVDB.attribution,
+            attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                         .link: TheTVDB.subscribe]
+        ))
         NSApplication.shared.orderFrontStandardAboutPanel(options: [
             .applicationName: "Rip Renamer",
             .credits: credits

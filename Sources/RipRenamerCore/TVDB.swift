@@ -4,6 +4,10 @@ public enum TheTVDB {
     /// Attribution required for the free TheTVDB API tier.
     public static let attribution = "Metadata provided by TheTVDB. Please consider adding missing information or subscribing."
     public static let website = URL(string: "https://thetvdb.com")!
+    /// The attribution text links here, as in TheTVDB's sample.
+    public static let subscribe = URL(string: "https://thetvdb.com/subscribe")!
+    public static let attributionLead = "Metadata provided by TheTVDB."
+    public static let attributionCall = "Please consider adding missing information or subscribing."
 }
 
 /// Which episode numbering to use. TheTVDB calls these season types.

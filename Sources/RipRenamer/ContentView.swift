@@ -261,6 +261,8 @@ private struct StatusBar: View {
                 Text(status)
             }
             Spacer()
+            TheTVDBAttribution()
+                .font(.caption)
         }
         .font(.callout)
         .foregroundStyle(.secondary)

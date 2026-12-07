@@ -39,8 +39,7 @@ struct SettingsView: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Free project key from thetvdb.com. Stored in your Keychain.")
-                        Text(TheTVDB.attribution)
-                        Link("thetvdb.com", destination: TheTVDB.website)
+                        TheTVDBAttribution()
                     }
                 }
                 Section {
@@ -125,4 +124,12 @@ private func pickFolder(start: String) -> URL? {
     panel.canChooseFiles = false
     panel.directoryURL = URL(fileURLWithPath: start)
     return panel.runModal() == .OK ? panel.url : nil
+}
+
+
+/// "Metadata provided by TheTVDB. …" with a link, as TheTVDB asks of apps using its free API.
+struct TheTVDBAttribution: View {
+    var body: some View {
+        Link(TheTVDB.attribution, destination: TheTVDB.subscribe)
+    }
 }
