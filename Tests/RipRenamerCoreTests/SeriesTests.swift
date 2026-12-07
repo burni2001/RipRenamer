@@ -187,6 +187,44 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
         #expect(result["d1t0"]?.ranking.first?.contains("<- chosen") == true)
     }
 
+    @Test func missingTitlesShiftDiscPositionsAndAreCorrected() {
+        // Titles 0-3 of disc 1 were moved away: the folder holds disc 1 title 4 and disc 2 titles 0-4,
+        // which are really episodes 5 to 10. Credits pin down the first four files; the last one is ambiguous.
+        let files = [file(1, 4), file(2, 0), file(2, 1), file(2, 2), file(2, 3), file(2, 4)]
+        let list = episodes(season: 1, count: 13)
+        func evidence(_ id: Int, strength: Double = 1) -> ImageEvidence.FileEvidence {
+            ImageEvidence.FileEvidence(similarity: [id: 1, id - 1: 0.2, id + 1: 0.2], strength: strength)
+        }
+        let images = [
+            "d1t4": evidence(105), "d2t0": evidence(106), "d2t1": evidence(107), "d2t2": evidence(108),
+            // Two-parter with almost the same cast: weak evidence for 109 and 110.
+            "d2t4": ImageEvidence.FileEvidence(similarity: [109: 0.85, 110: 0.9], strength: 0.3),
+        ]
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: list, images: images)
+        #expect(result["d2t3"]?.episode?.number == 9)
+        #expect(result["d2t4"]?.episode?.number == 10)
+        #expect((result["d2t4"]?.confidence ?? 0) >= Classifier.askThreshold)
+    }
+
+    @Test func offsetNeedsTwoAgreeingFiles() {
+        let files = [file(1, 4), file(2, 0)]
+        let list = episodes(season: 1, count: 13)
+        let one = ["d1t4": ImageEvidence.FileEvidence(similarity: [105: 1, 104: 0.2], strength: 1)]
+        let assigned = EpisodeAssigner.assign(files: files, season: 1, episodes: list, images: one)
+        #expect(EpisodeAssigner.estimatedOffset(files: files, season: 1, episodes: list, images: one, assigned: assigned) == 0)
+    }
+
+    @Test func episodeWithoutCreditsDataIsNotFavouredOverClearEvidence() {
+        // Special 2 has no credits data at all; the file's credits clearly point to special 1.
+        let list = [
+            EpisodeInfo(id: 1, season: 0, number: 1, name: "Has data", runtime: 60, aired: "2009-12-25"),
+            EpisodeInfo(id: 2, season: 0, number: 2, name: "No data", runtime: 62, aired: "2023-12-09"),
+        ]
+        let images = ["d1t0": ImageEvidence.FileEvidence(similarity: [1: 1], strength: 0.66)]
+        let result = EpisodeAssigner.assign(files: [file(1, 0, minutes: 62)], season: 0, episodes: list, images: images)
+        #expect(result["d1t0"]?.episode?.id == 1)
+    }
+
     @Test func specialsCandidatesSkipShorts() {
         let list = [
             EpisodeInfo(id: 1, season: 0, number: 9, runtime: 61),

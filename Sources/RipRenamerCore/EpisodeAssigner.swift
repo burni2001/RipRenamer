@@ -48,6 +48,38 @@ public enum EpisodeAssigner {
 
     public static func assign(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
                               images: [String: ImageEvidence.FileEvidence] = [:]) -> [String: EpisodeAssignment] {
+        let first = assignPass(files: files, season: season, episodes: episodes, images: images, offset: 0)
+        // Titles missing from the folder (moved away, ripped elsewhere) shift every disc position.
+        // Files that credits or frames pinned down show the shift; the others are then judged by it.
+        let offset = estimatedOffset(files: files, season: season, episodes: episodes, images: images, assigned: first)
+        guard offset != 0 else { return first }
+        return assignPass(files: files, season: season, episodes: episodes, images: images, offset: offset)
+    }
+
+    /// How far the folder's disc positions are off, judged from files whose episode is certain.
+    /// Needs two such files that agree; otherwise 0.
+    static func estimatedOffset(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
+                                images: [String: ImageEvidence.FileEvidence],
+                                assigned: [String: EpisodeAssignment]) -> Int {
+        guard season != 0 else { return 0 }
+        let regular = episodes.filter { $0.season == season }.sorted { $0.number < $1.number }
+        let (expected, _) = expectedPositions(files: files)
+        var samples: [Int] = []
+        for file in files {
+            guard let episode = assigned[file.id]?.episode, let index = regular.firstIndex(where: { $0.id == episode.id }),
+                  let evidence = images[file.id], evidence.strength >= 0.6,
+                  (evidence.similarity[episode.id] ?? 0) >= 0.99, let position = expected[file.id] else { continue }
+            samples.append(index - position)
+        }
+        guard samples.count >= 2 else { return 0 }
+        let sorted = samples.sorted()
+        let median = sorted[sorted.count / 2]
+        let agreeing = samples.filter { $0 == median }.count
+        return agreeing * 2 > samples.count ? median : 0
+    }
+
+    private static func assignPass(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
+                                   images: [String: ImageEvidence.FileEvidence], offset: Int) -> [String: EpisodeAssignment] {
         var result: [String: EpisodeAssignment] = [:]
         let specialsDisc = season == 0
         let seasonEpisodes = episodes.filter { $0.season == season && season != 0 }.sorted { $0.number < $1.number }
@@ -77,13 +109,15 @@ public enum EpisodeAssigner {
                 if specialsDisc {
                     orderScore = 0.5 // specials have no disc order to go by
                 } else if index < seasonEpisodes.count {
-                    let position = Double(expected[file.id] ?? 0)
+                    let position = Double((expected[file.id] ?? 0) + offset)
                     orderScore = exp(-abs(Double(index) - position) / 1.5)
                 } else {
                     orderScore = 0.2 // a special can sit anywhere on a disc
                 }
                 var runtime = runtimeScore(file: file, episode: episode)
+                // An episode without credits data can't be confirmed; next to clear evidence for others it is unlikely.
                 let image = evidence?.similarity[episode.id]
+                    ?? ((evidence?.strength ?? 0) >= 0.5 ? 0.2 : nil)
                 // Listed runtimes are often off (TheTVDB especially, for specials). Credits or frames that
                 // clearly point to one episode outweigh a length mismatch.
                 if let image, image >= 0.99, (evidence?.strength ?? 0) >= 0.5 { runtime = max(runtime, 0.6) }
