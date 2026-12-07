@@ -24,6 +24,11 @@ struct RipRenamerApp: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About Rip Renamer") { showAbout() }
             }
+            CommandGroup(after: .pasteboard) {
+                Button("Copy Report of Unrecognized Files") { model.copyReport(scope: .needsAttention, settings: settings) }
+                    .keyboardShortcut("c", modifiers: [.command, .shift])
+                    .disabled(model.items.isEmpty)
+            }
             CommandGroup(after: .newItem) {
                 Button("Scan Inbox") { Task { await model.scan(settings: settings) } }
                     .keyboardShortcut("r")

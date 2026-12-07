@@ -19,6 +19,7 @@ Phase 3 of 5: movies (TMDB) and episodes (TheTVDB) are matched and renamed.
 - Episode numbers are found by weighing several kinds of evidence at once: the credits read in the video ("Written by", "Directed by" and the cast, matched with TMDB's episode credits), disc order (only a hint), length (±3 min) against the episode runtime (from TMDB when a TMDB key is set, else TheTVDB), and the key frames of the file (one every 2 seconds, skipping recap and trailer) compared with the episode stills of TheTVDB and TMDB. Frames are only compared when the credits are not clear. A special on a disc or titles in the wrong order don't shift the other episodes. Files are renamed in place to e.g. `Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-boe.mkv`. Episode titles are German when the rip has German audio.
 - The details pane shows TheTVDB's still next to the closest frame of the file, to check a match by eye. Frame comparison needs `ffmpeg` next to `ffprobe` and can be turned off in Settings.
 - Right-click a file to treat it as movie, episode or ignore it.
+- **Copy Report** (toolbar, or ⇧⌘C) copies a text report of the files the app didn't recognize or isn't sure about: label parsing, tracks, classification, candidates, notes and the evidence used. Paste it into a bug report or chat. It contains file names and metadata only, never API keys. Right-click gives a report for the selected files, and the toolbar menu one for all files.
 
 Moving into the library folders (phase 4) follows.
 

@@ -100,6 +100,8 @@ struct ContentView: View {
             Button("Treat as Episode") { model.setKind(.episode, for: urls) }
             Button("Ignore") { model.setKind(.extra, for: urls) }
             Divider()
+            Button("Copy Report of Selected Files") { model.copyReport(of: urls, settings: settings) }
+            Divider()
             Button("Automatic Type") { model.setKind(nil, for: urls) }
         }
         .overlay {
@@ -152,6 +154,18 @@ struct ContentView: View {
             }
             .disabled(!model.canUndo || model.isScanning)
             .help("Undo the last rename run")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Menu {
+                Button("Copy Report of Unrecognized Files") { model.copyReport(scope: .needsAttention, settings: settings) }
+                Button("Copy Report of All Files") { model.copyReport(scope: .everything, settings: settings) }
+            } label: {
+                Label("Copy Report", systemImage: "doc.on.clipboard")
+            } primaryAction: {
+                model.copyReport(scope: .needsAttention, settings: settings)
+            }
+            .disabled(model.items.isEmpty)
+            .help("Copy a text report of the files that weren't recognized, to paste into the chat")
         }
         ToolbarItem(placement: .primaryAction) {
             Button {
