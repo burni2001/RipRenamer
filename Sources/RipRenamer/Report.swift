@@ -39,6 +39,7 @@ extension ScanModel {
         out.append("Episode order: \(settings.episodeOrder.rawValue), frame/credit check: \(settings.compareStills ? "on" : "off"), "
                    + "TMDB key: \(settings.tmdbKey.isEmpty ? "missing" : "set"), TheTVDB key: \(settings.tvdbKey.isEmpty ? "missing" : "set")")
         if let message = errorMessage { out.append("Last error: \(message)") }
+        out.append(contentsOf: timingLines())
         out.append("")
         if chosen.isEmpty { out.append("Nothing needs attention.") }
 
@@ -52,6 +53,26 @@ extension ScanModel {
             if let group = seriesGroups[key] { out.append(contentsOf: lines(for: group)); out.append("") }
         }
         return out.joined(separator: "\n")
+    }
+
+    /// Where the time went in the last scan and match run. Extraction is near zero when frames were cached.
+    private func timingLines() -> [String] {
+        guard !timings.isEmpty else { return [] }
+        func format(_ seconds: Double) -> String {
+            seconds < 10 ? String(format: "%.1f s", seconds) : Format.duration(seconds)
+        }
+        var out = ["", "Timings (last scan and match; frame extraction is ~0 s when cached):"]
+        for entry in timings {
+            out.append("  \(format(entry.seconds).padding(toLength: 8, withPad: " ", startingAt: 0)) \(entry.label)"
+                       + (entry.detail.isEmpty ? "" : " – \(entry.detail)"))
+        }
+        // Totals per kind of step, to see at a glance what dominates.
+        var totals: [String: Double] = [:]
+        for entry in timings where entry.label != "Match total" && entry.label != "Credits and frames" {
+            totals[entry.label, default: 0] += entry.seconds
+        }
+        out.append("  By step: " + totals.sorted { $0.value > $1.value }.map { "\($0.key) \(format($0.value))" }.joined(separator: "; "))
+        return out
     }
 
     private func scopeTitle(_ scope: ReportScope) -> String {

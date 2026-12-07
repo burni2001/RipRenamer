@@ -51,6 +51,13 @@ struct SeriesGroup: Equatable {
     }
 }
 
+/// How long one step took, for the report.
+struct TimingEntry: Equatable {
+    var label: String
+    var seconds: Double
+    var detail: String = ""
+}
+
 /// The user's choices for one episode file.
 struct EpisodeProposal: Equatable {
     var groupKey: String
@@ -75,6 +82,14 @@ final class ScanModel {
     var errorMessage: String?
     var infoMessage: String?
     var statusText: String?
+    /// Durations of the last scan and match run, listed in the report.
+    var timings: [TimingEntry] = []
+
+    func lap(_ label: String, since start: ContinuousClock.Instant, detail: String = "") {
+        let elapsed = ContinuousClock.now - start
+        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        timings.append(TimingEntry(label: label, seconds: seconds, detail: detail))
+    }
     /// Groups waiting for the user to pick the series, shown one after another as a sheet.
     var pendingSeriesChoices: [String] = []
     /// Per file and episode: the frame of the file closest to TheTVDB's still, for checking by eye.
@@ -110,6 +125,8 @@ final class ScanModel {
         isScanning = true
         progress = (0, 0)
         defer { isScanning = false }
+        timings = []
+        let scanStart = ContinuousClock.now
 
         let result = await Scanner.scan(folder: URL(fileURLWithPath: path), probe: probe) { done, total in
             Task { @MainActor in self.progress = (done, total) }
@@ -120,6 +137,7 @@ final class ScanModel {
         episodeProposals = episodeProposals.filter { present.contains($0.key) }
         kindOverrides = kindOverrides.filter { present.contains($0.key) }
         lastScannedFolder = path
+        lap("Scan (ffprobe)", since: scanStart, detail: "\(result.count) files")
         if result.isEmpty { errorMessage = "No MKV files in \(path)." }
     }
 
@@ -149,8 +167,15 @@ final class ScanModel {
         isMatching = true
         defer { isMatching = false }
         progress = (0, movieItems.count + episodeItems.count)
-        if !movieItems.isEmpty { await matchMovies(settings: settings) }
+        timings.removeAll { $0.label != "Scan (ffprobe)" }
+        let matchStart = ContinuousClock.now
+        if !movieItems.isEmpty {
+            let start = ContinuousClock.now
+            await matchMovies(settings: settings)
+            lap("Movie lookup (TMDB)", since: start, detail: "\(movieItems.count) files")
+        }
         if !episodeItems.isEmpty { await matchEpisodes(settings: settings) }
+        lap("Match total", since: matchStart)
     }
 
     private func matchMovies(settings: AppSettings) async {
@@ -208,7 +233,9 @@ final class ScanModel {
                                     year: first.label.year,
                                     language: SeriesMatcher.language(for: first.quality))
             do {
+                let searchStart = ContinuousClock.now
                 group.candidates = try await SeriesMatcher.match(query: query, year: group.year, database: database)
+                lap("Series search (TheTVDB)", since: searchStart, detail: "\"\(query)\" S\(group.season)")
                 group.inLibrary = Set(group.candidates.filter { library.isInLibrary($0, query: query) }.map(\.id))
                 if let remembered = settings.seriesChoices[query.lowercased()],
                    group.candidates.contains(where: { $0.id == remembered }) {
@@ -261,13 +288,18 @@ final class ScanModel {
 
     private func loadEpisodes(groupKey: String, settings: AppSettings, database: SeriesDatabase) async {
         guard var group = seriesGroups[groupKey], let series = group.selected else { return }
+        let detail = "\(group.query) S\(group.season)"
         do {
+            let episodesStart = ContinuousClock.now
             group.episodes = try await database.episodes(seriesID: series.id, order: settings.episodeOrder,
                                                          language: group.language)
+            lap("Episode list (TheTVDB)", since: episodesStart, detail: "\(detail), \(group.episodes.count) episodes")
             group.error = nil
             // TMDB's runtimes are closer to the real files; numbering only matches in aired order.
             if !settings.tmdbKey.isEmpty, settings.episodeOrder == .aired {
                 statusText = "Loading episode details from TMDB…"
+                let tmdbStart = ContinuousClock.now
+                defer { lap("Episode details (TMDB)", since: tmdbStart, detail: detail) }
                 group.tmdb = try? await TMDBClient(key: settings.tmdbKey)
                     .series(tvdbID: series.id, seasons: [group.season, 0])
                 if let tmdb = group.tmdb { group.episodes = tmdb.applyRuntimes(to: group.episodes) }
@@ -280,7 +312,9 @@ final class ScanModel {
         seriesGroups[groupKey] = group
         assignEpisodes(groupKey: groupKey)
         if settings.compareStills, !group.episodes.isEmpty {
+            let start = ContinuousClock.now
             await compareStills(groupKey: groupKey, settings: settings)
+            lap("Credits and frames", since: start, detail: detail)
         }
     }
 
@@ -302,8 +336,12 @@ final class ScanModel {
         if !credits.isEmpty {
             for (index, item) in members.enumerated() {
                 statusText = "Reading credits of file \(index + 1) of \(members.count)…"
+                let extractStart = ContinuousClock.now
                 let frames = await extractor.creditFrames(for: item.url, duration: item.info?.duration ?? 0)
+                lap("Credits: extract frames", since: extractStart, detail: "\(item.url.lastPathComponent), \(frames.count) frames")
+                let ocrStart = ContinuousClock.now
                 let lines = await CreditReader.lines(in: frames)
+                lap("Credits: text recognition", since: ocrStart, detail: "\(item.url.lastPathComponent), \(lines.count) lines")
                 let scores = CreditMatcher.scores(text: lines, credits: credits)
                 let evidence = CreditMatcher.evidence(scores)
                 seriesGroups[groupKey]?.credits[item.url.path] = evidence
@@ -317,6 +355,7 @@ final class ScanModel {
         let open = members.filter { !decided.contains($0.url) }
         guard !open.isEmpty else { return }
         var stills: [Int: [URL]] = [:]
+        let stillsStart = ContinuousClock.now
         for (index, episode) in candidates.enumerated() {
             statusText = "Loading episode stills \(index + 1) of \(candidates.count)…"
             if let url = await stillCache.still(for: episode) { stills[episode.id, default: []].append(url) }
@@ -329,13 +368,18 @@ final class ScanModel {
                 }
             }
         }
+        lap("Episode stills download", since: stillsStart, detail: "\(candidates.count) episodes, \(stills.values.map(\.count).reduce(0, +)) images")
         guard !stills.isEmpty else { return }
         var distances: [String: [Int: Double]] = [:]
         for (index, item) in open.enumerated() {
             statusText = "Reading key frames of file \(index + 1) of \(open.count)…"
+            let extractStart = ContinuousClock.now
             let keyframes = await extractor.keyframes(for: item.url, duration: item.info?.duration ?? 0)
+            lap("Key frames: extract", since: extractStart, detail: "\(item.url.lastPathComponent), \(keyframes.count) frames")
             statusText = "Comparing file \(index + 1) of \(open.count) with episode stills…"
+            let compareStart = ContinuousClock.now
             let matches = await VisualMatcher.bestMatches(frames: keyframes, stills: stills)
+            lap("Key frames: compare", since: compareStart, detail: item.url.lastPathComponent)
             bestFrames[item.url] = matches
             distances[item.url.path] = matches.mapValues(\.distance)
         }
