@@ -42,7 +42,25 @@ public struct TMDBSeries: Sendable, Equatable {
             guard let aired = episode.aired?.prefix(10), aired.count == 10 else { return nil }
             return episodes.first { $0.season == 0 && $0.airDate?.prefix(10) == aired }
         }
-        return episodes.first { $0.season == episode.season && $0.number == episode.number }
+        let byNumber = episodes.first { $0.season == episode.season && $0.number == episode.number }
+        // TheTVDB and TMDB sometimes number a season differently. When the air date of the numbered episode
+        // is off but exactly one episode of the season aired on TheTVDB's date, that one is meant.
+        guard let aired = episode.aired.flatMap({ Self.day($0) }) else { return byNumber }
+        if let byNumber, let date = byNumber.airDate.flatMap({ Self.day($0) }), abs(date - aired) <= 1 { return byNumber }
+        let sameDay = episodes.filter { candidate in
+            candidate.season == episode.season && (candidate.airDate.flatMap { Self.day($0) }.map { abs($0 - aired) <= 1 } ?? false)
+        }
+        return sameDay.count == 1 ? sameDay[0] : byNumber
+    }
+
+    /// "2018-10-04" → days since 1970, or nil.
+    static func day(_ text: String) -> Int? {
+        let parts = text.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        guard let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return nil }
+        return Int(date.timeIntervalSince1970 / 86400)
     }
 
     /// Replaces TheTVDB runtimes where TMDB knows the episode.

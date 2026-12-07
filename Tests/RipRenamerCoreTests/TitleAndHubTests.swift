@@ -32,3 +32,22 @@ import Testing
         #expect(result.values.filter { $0.episode?.id == 3 }.allSatisfy { $0.confidence <= 0.5 })
     }
 }
+
+@Suite struct TMDBNumberingTests {
+    @Test func swappedNumberingIsFoundByAirDate() {
+        let tmdb = TMDBSeries(tvID: 1, episodes: [
+            TMDBEpisode(season: 1, number: 8, runtime: 22, airDate: "1998-12-15"),
+            TMDBEpisode(season: 1, number: 9, runtime: 23, airDate: "1998-11-30"),
+        ])
+        let tvdb = EpisodeInfo(id: 1, season: 1, number: 8, aired: "1998-11-30")
+        #expect(tmdb.episode(for: tvdb)?.number == 9)
+    }
+
+    @Test func matchingNumberingStaysAndSameDayPairsFallBackToNumber() {
+        let tmdb = TMDBSeries(tvID: 1, episodes: [
+            TMDBEpisode(season: 4, number: 19, airDate: "2019-05-09"),
+            TMDBEpisode(season: 4, number: 20, airDate: "2019-05-09"),
+        ])
+        #expect(tmdb.episode(for: EpisodeInfo(id: 1, season: 4, number: 20, aired: "2019-05-09"))?.number == 20)
+    }
+}
