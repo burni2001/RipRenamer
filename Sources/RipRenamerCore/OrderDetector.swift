@@ -38,6 +38,36 @@ public enum OrderDetector {
         return nil
     }
 
+    /// The TheTVDB season (aired numbering) that a library season really holds, when the library counts seasons
+    /// differently (Futurama: library season 5 = TheTVDB season 6, same episode numbers). Needs two files that
+    /// point clearly to the same other season with their own episode number, and no clear file against it.
+    public static func seasonShift(probes: [Probe], aired: [EpisodeInfo]) -> Int? {
+        var votes: [Int: Int] = [:]
+        var informative = 0
+        for probe in probes {
+            guard let evidence = probe.evidence, evidence.strength >= 0.5,
+                  let top = evidence.similarity.max(by: { $0.value < $1.value }), top.value >= 0.99,
+                  let episode = aired.first(where: { $0.id == top.key }) else { continue }
+            informative += 1
+            if episode.season != probe.season, episode.season > 0, episode.number == probe.episode {
+                votes[episode.season, default: 0] += 1
+            }
+        }
+        guard let best = votes.max(by: { $0.value < $1.value }), best.value >= 2, best.value * 3 >= informative * 2 else { return nil }
+        return best.key
+    }
+
+    /// The aired list with `source` season's episodes numbered as season `target` (and the old `target` episodes left out).
+    public static func shifted(_ aired: [EpisodeInfo], source: Int, target: Int) -> [EpisodeInfo] {
+        aired.compactMap { episode in
+            if episode.season == target { return nil }
+            guard episode.season == source else { return episode }
+            var copy = episode
+            copy.season = target
+            return copy
+        }
+    }
+
     /// True when the two orders give a season's episodes different numbers.
     public static func numberingDiffers(aired: [EpisodeInfo], dvd: [EpisodeInfo], season: Int) -> Bool {
         let a = Dictionary(uniqueKeysWithValues: aired.filter { $0.season == season }.map { ($0.id, $0.number) })

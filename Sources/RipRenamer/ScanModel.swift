@@ -419,16 +419,22 @@ final class ScanModel {
         var probes: [OrderProbe] = []
         do {
             let episodesStart = ContinuousClock.now
-            let remembered = settings.seriesOrders[String(series.id)].flatMap(EpisodeOrder.init(rawValue:))
+            // Remembered per season: some shows (Futurama) number each season by a different scheme.
+            let orderKey = ScanModel.orderKey(seriesID: series.id, season: group.season)
+            let remembered = settings.seriesOrders[orderKey].flatMap(EpisodeOrder.init(rawValue:))
             let wanted = settings.episodeOrder
             let order: EpisodeOrder = wanted == .auto ? (remembered ?? .aired) : wanted
             group.order = order
             // The aired list always: TMDB's data is keyed by it.
             group.aired = try await database.episodes(seriesID: series.id, order: .aired, language: group.language)
             group.episodes = group.aired
-            if order == .dvd {
+            let shiftedFrom = wanted == .auto ? settings.seriesOrders[orderKey].flatMap(ScanModel.shiftedSeason) : nil
+            if let source = shiftedFrom {
+                group.episodes = OrderDetector.shifted(group.aired, source: source, target: group.season)
+                group.orderNote = "Season \(group.season) of the library holds TheTVDB's season \(source) (remembered)"
+            } else if order == .dvd {
                 group.episodes = try await database.episodes(seriesID: series.id, order: .dvd, language: group.language)
-                if wanted == .auto { group.orderNote = "Episode order: DVD (remembered for this series)" }
+                if wanted == .auto { group.orderNote = "Episode order: DVD (remembered for season \(group.season) of this series)" }
             } else if wanted == .auto, remembered == nil {
                 if let dvd = try? await database.episodes(seriesID: series.id, order: .dvd, language: group.language),
                    OrderDetector.numberingDiffers(aired: group.aired, dvd: dvd, season: group.season) {
@@ -462,7 +468,7 @@ final class ScanModel {
                     func withRuntimes(_ list: [EpisodeInfo]) -> [EpisodeInfo] {
                         list.map { var episode = $0; if let runtime = runtimes[episode.id] { episode.runtime = runtime }; return episode }
                     }
-                    group.episodes = order == .dvd ? withRuntimes(group.episodes) : group.aired
+                    group.episodes = order == .dvd || shiftedFrom != nil ? withRuntimes(group.episodes) : group.aired
                     group.altEpisodes = withRuntimes(group.altEpisodes)
                 }
                 statusText = nil
@@ -480,6 +486,14 @@ final class ScanModel {
             if !probes.isEmpty { decideOrder(groupKey: groupKey, probes: probes, settings: settings) }
         }
     }
+
+    /// "season:6" stored for a library season that holds TheTVDB's season 6.
+    static func shiftedSeason(_ stored: String) -> Int? {
+        stored.hasPrefix("season:") ? Int(stored.dropFirst("season:".count)) : nil
+    }
+
+    /// Key of a remembered episode order: series and season.
+    static func orderKey(seriesID: Int, season: Int) -> String { "\(seriesID)/S\(season)" }
 
     /// Named files of this season from the library folder of the series (not the files being scanned).
     private func orderProbes(group: SeriesGroup, series: SeriesCandidate, settings: AppSettings) async -> [OrderProbe] {
@@ -518,10 +532,18 @@ final class ScanModel {
             aired: group.aired, dvd: group.altEpisodes)
         let names = probes.map { "S\(String(format: "%02d", $0.season))E\(String(format: "%02d", $0.episode))" }.joined(separator: ", ")
         if let detected {
-            settings.seriesOrders[String(series.id)] = detected == .dvd ? "dvd" : "default"
+            settings.seriesOrders[ScanModel.orderKey(seriesID: series.id, season: group.season)] = detected == .dvd ? "dvd" : "default"
             group.order = detected
             if detected == .dvd { group.episodes = group.altEpisodes }
             group.orderNote = "Episode order: \(detected == .dvd ? "DVD" : "aired"), learned from library files (\(names))"
+        } else if let source = OrderDetector.seasonShift(
+            probes: probes.map { OrderDetector.Probe(season: $0.season, episode: $0.episode, evidence: cleaned[$0.url.path]) },
+            aired: group.aired) {
+            settings.seriesOrders[ScanModel.orderKey(seriesID: series.id, season: group.season)] = "season:\(source)"
+            group.order = .aired
+            group.episodes = OrderDetector.shifted(group.aired, source: source, target: group.season)
+            group.orderNote = "Season \(group.season) of the library holds TheTVDB's season \(source) "
+                + "(same episode numbers), learned from library files (\(names))"
         } else {
             group.orderNote = "Aired and DVD order differ for this series; the library files (\(names)) did not settle which one is used: aired order"
         }
@@ -557,34 +579,39 @@ final class ScanModel {
         let credits = group.tmdb?.credits(for: candidates) ?? [:]
         var decided = Set<URL>()
         let titles: [Int: String] = candidates.reduce(into: [:]) { if let name = $1.name { $0[$1.id] = name } }
-        do {
+        // Opening credits of every file first, then the end credits (cast) where the opening didn't settle it.
+        // Names that turn up in many files (producers, regular cast) are left out: they don't tell episodes apart.
+        var texts: [URL: [String]] = [:]
+        for (pass, isEnd) in [("opening", false), ("end credits", true)] {
+            let regulars = CreditMatcher.regulars(texts: Array(texts.values), credits: credits)
             for (index, item) in subjects.enumerated() {
-                statusText = "Reading credits of file \(index + 1) of \(subjects.count)…"
-                // The opening usually settles it; the end credits (cast) are only read when it doesn't.
-                let duration = item.duration
+                let lines = texts[item.url] ?? []
+                if isEnd, let evidence = CreditMatcher.evidence(CreditMatcher.scores(text: lines, credits: credits, ignoring: regulars)),
+                   evidence.strength >= 0.6 { continue }
+                statusText = "Reading \(pass) of file \(index + 1) of \(subjects.count)…"
                 let name = item.url.lastPathComponent
-                var lines: [String] = []
-                for (part, isEnd) in [("opening", false), ("end credits", true)] {
-                    if isEnd, let evidence = CreditMatcher.evidence(CreditMatcher.scores(text: lines, credits: credits)),
-                       evidence.strength >= 0.6 { break }
-                    let extractStart = ContinuousClock.now
-                    let frames = isEnd ? await extractor.endCreditFrames(for: item.url, duration: duration)
-                                       : await extractor.openingCreditFrames(for: item.url, duration: duration)
-                    lap("Credits: extract frames", since: extractStart, detail: "\(name), \(part), \(frames.count) frames")
-                    let ocrStart = ContinuousClock.now
-                    let found = await CreditReader.lines(in: frames)
-                    lap("Credits: text recognition", since: ocrStart, detail: "\(name), \(part), \(found.count) lines")
-                    lines += found
-                }
-                let scores = CreditMatcher.scores(text: lines, credits: credits)
-                let evidence = ImageEvidence.FileEvidence.combine(CreditMatcher.evidence(scores),
-                                                                    TitleMatcher.evidence(text: lines, titles: titles))
-                seriesGroups[groupKey]?.credits[item.url.path] = evidence
-                seriesGroups[groupKey]?.creditNames[item.url.path] = CreditMatcher.foundNames(text: lines, credits: credits)
-                if (evidence?.strength ?? 0) >= 0.6 { decided.insert(item.url) }
-                assignEpisodes(groupKey: groupKey)
+                let extractStart = ContinuousClock.now
+                let frames = isEnd ? await extractor.endCreditFrames(for: item.url, duration: item.duration)
+                                   : await extractor.openingCreditFrames(for: item.url, duration: item.duration)
+                lap("Credits: extract frames", since: extractStart, detail: "\(name), \(pass), \(frames.count) frames")
+                let ocrStart = ContinuousClock.now
+                let found = await CreditReader.lines(in: frames)
+                lap("Credits: text recognition", since: ocrStart, detail: "\(name), \(pass), \(found.count) lines")
+                texts[item.url] = lines + found
             }
         }
+        let regulars = CreditMatcher.regulars(texts: Array(texts.values), credits: credits)
+        for item in subjects {
+            let lines = texts[item.url] ?? []
+            let scores = CreditMatcher.scores(text: lines, credits: credits, ignoring: regulars)
+            let evidence = ImageEvidence.FileEvidence.combine(CreditMatcher.evidence(scores),
+                                                                TitleMatcher.evidence(text: lines, titles: titles))
+            seriesGroups[groupKey]?.credits[item.url.path] = evidence
+            seriesGroups[groupKey]?.creditNames[item.url.path] = CreditMatcher.foundNames(text: lines, credits: credits)
+                .filter { !regulars.contains(CreditMatcher.normalize($0)) }
+            if (evidence?.strength ?? 0) >= 0.6 { decided.insert(item.url) }
+        }
+        assignEpisodes(groupKey: groupKey)
 
         // 2. Frames against stills, for the files the credits didn't settle.
         let open = subjects.filter { !decided.contains($0.url) }

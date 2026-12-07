@@ -17,7 +17,8 @@ public enum CreditMatcher {
 
     /// Points per episode for the names found in the text. A name shared by several candidate
     /// episodes (the show runner, a two-part story's director) counts only a share of its points.
-    public static func scores(text: [String], credits: [Int: Credits]) -> [Int: Double] {
+    /// `ignoring`: normalized names to leave out, e.g. regulars that appear in the credits of most files.
+    public static func scores(text: [String], credits: [Int: Credits], ignoring: Set<String> = []) -> [Int: Double] {
         let haystack = " " + text.map(normalize).joined(separator: " ") + " "
         var weighted: [Int: [(name: String, weight: Double)]] = [:]
         var episodesPerName: [String: Int] = [:]
@@ -25,7 +26,7 @@ public enum CreditMatcher {
             var names: [String: Double] = [:]
             for name in credit.guests { names[normalize(name)] = 1 }
             for name in credit.writers + credit.directors { names[normalize(name)] = 2 }
-            let usable = names.filter { $0.key.split(separator: " ").count >= 2 }
+            let usable = names.filter { $0.key.split(separator: " ").count >= 2 && !ignoring.contains($0.key) }
             weighted[id] = usable.map { ($0.key, $0.value) }
             for name in usable.keys { episodesPerName[name, default: 0] += 1 }
         }
@@ -48,6 +49,19 @@ public enum CreditMatcher {
             let key = normalize(name)
             return key.split(separator: " ").count >= 2 && haystack.contains(" " + key + " ")
         }.sorted()
+    }
+
+    /// Names read in the credits of many files (producers, regular cast) say nothing about the episode,
+    /// even when TMDB lists them for only a few episodes. Returns the normalized names found in at least
+    /// three files and in at least 40 % of them.
+    public static func regulars(texts: [[String]], credits: [Int: Credits]) -> Set<String> {
+        guard texts.count >= 3 else { return [] }
+        var counts: [String: Int] = [:]
+        for text in texts {
+            for name in Set(foundNames(text: text, credits: credits).map(normalize)) { counts[name, default: 0] += 1 }
+        }
+        let needed = max(3, Int((Double(texts.count) * 0.4).rounded(.up)))
+        return Set(counts.filter { $0.value >= needed }.keys)
     }
 
     /// Turns scores into evidence for the assigner. Nil when the text found nothing useful.

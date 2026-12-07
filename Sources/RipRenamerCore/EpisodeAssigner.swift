@@ -156,6 +156,20 @@ public enum EpisodeAssigner {
             parts.append(partRow)
         }
 
+        // An episode that credits or frames clearly give to one file is no place for a file without such evidence:
+        // otherwise the disc order of an unclear file can push the clear one off its episode.
+        let candidateIDs = Set(candidates.map(\.id))
+        var claimed = Set<Int>()
+        for file in ordered {
+            guard let evidence = images[file.id], evidence.strength >= 0.5 else { continue }
+            for (id, value) in evidence.similarity where value >= 0.99 && candidateIDs.contains(id) { claimed.insert(id) }
+        }
+        for (fileIndex, _) in ordered.enumerated() {
+            for (index, episode) in candidates.enumerated() where claimed.contains(episode.id) {
+                if (parts[fileIndex][index].image ?? 0) < 0.5 { scores[fileIndex][index] *= 0.6 }
+            }
+        }
+
         let assignment = Hungarian.maximize(scores)
         let takenElsewhere = Set(assignment.compactMap { $0 })
         for (fileIndex, file) in ordered.enumerated() {
@@ -246,6 +260,12 @@ public enum EpisodeAssigner {
             if contested, pointsHere {
                 confidence = min(confidence, 0.5)
                 notes.append("Another file points to this episode as well")
+            }
+            // Clear evidence for an episode that is not on offer here (another season): the season or numbering is off.
+            if let own = images[file.id], own.strength >= 0.5, own.similarity.contains(where: { $0.value >= 0.99 && !candidateIDs.contains($0.key) }),
+               (part.image ?? 0) < 0.99 {
+                confidence = min(confidence, 0.5)
+                notes.append("Credits or frames point to an episode of another season")
             }
             if episode.season == 0 { notes.append("Special") }
 
