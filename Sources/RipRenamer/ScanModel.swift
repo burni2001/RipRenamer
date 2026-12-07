@@ -25,6 +25,12 @@ struct SeriesGroup: Equatable {
     /// 1 when the user picked or confirmed the series earlier.
     var seriesConfidence: Double = 0
     var episodes: [EpisodeInfo] = []
+    /// The aired numbering (always loaded: TMDB data is keyed by it) and, while the order is being worked out,
+    /// the DVD numbering.
+    var aired: [EpisodeInfo] = []
+    var altEpisodes: [EpisodeInfo] = []
+    var order: EpisodeOrder = .aired
+    var orderNote: String?
     /// Evidence per file path from the frames and from the credits read in the video.
     var images: [String: ImageEvidence.FileEvidence] = [:]
     var credits: [String: ImageEvidence.FileEvidence] = [:]
@@ -49,6 +55,20 @@ struct SeriesGroup: Equatable {
         episodes.filter { $0.season == season || $0.season == 0 }
             .sorted { ($0.season == 0 ? 1 : 0, $0.season, $0.number) < ($1.season == 0 ? 1 : 0, $1.season, $1.number) }
     }
+}
+
+/// A file the credits and frames are read from: a file of the scan, or a named library file used to learn the order.
+private struct EvidenceSubject {
+    var url: URL
+    var duration: TimeInterval
+}
+
+/// A library file whose name carries the episode number, used to find out which numbering the library follows.
+private struct OrderProbe {
+    var url: URL
+    var duration: TimeInterval
+    var season: Int
+    var episode: Int
 }
 
 /// How long one step took, for the report.
@@ -393,20 +413,55 @@ final class ScanModel {
     private func loadEpisodes(groupKey: String, settings: AppSettings, database: SeriesDatabase) async {
         guard var group = seriesGroups[groupKey], let series = group.selected else { return }
         let detail = "\(group.query) S\(group.season)"
+        var probes: [OrderProbe] = []
         do {
             let episodesStart = ContinuousClock.now
-            group.episodes = try await database.episodes(seriesID: series.id, order: settings.episodeOrder,
-                                                         language: group.language)
+            let remembered = settings.seriesOrders[String(series.id)].flatMap(EpisodeOrder.init(rawValue:))
+            let wanted = settings.episodeOrder
+            let order: EpisodeOrder = wanted == .auto ? (remembered ?? .aired) : wanted
+            group.order = order
+            // The aired list always: TMDB's data is keyed by it.
+            group.aired = try await database.episodes(seriesID: series.id, order: .aired, language: group.language)
+            group.episodes = group.aired
+            if order == .dvd {
+                group.episodes = try await database.episodes(seriesID: series.id, order: .dvd, language: group.language)
+                if wanted == .auto { group.orderNote = "Episode order: DVD (remembered for this series)" }
+            } else if wanted == .auto, remembered == nil {
+                if let dvd = try? await database.episodes(seriesID: series.id, order: .dvd, language: group.language),
+                   OrderDetector.numberingDiffers(aired: group.aired, dvd: dvd, season: group.season) {
+                    group.altEpisodes = dvd
+                    probes = await orderProbes(group: group, series: series, settings: settings)
+                    if probes.count < 2 {
+                        probes = []
+                        group.altEpisodes = []
+                        group.orderNote = "Aired and DVD order differ for this series, but fewer than 2 named files of season "
+                            + "\(group.season) are in the library to learn from: using aired order. Choose the order in Settings if it is wrong."
+                    }
+                }
+            }
             lap("Episode list (TheTVDB)", since: episodesStart, detail: "\(detail), \(group.episodes.count) episodes")
             group.error = nil
-            // TMDB's runtimes are closer to the real files; numbering only matches in aired order.
-            if !settings.tmdbKey.isEmpty, settings.episodeOrder == .aired {
+            // TMDB's runtimes are closer to the real files; its numbering is the aired one.
+            if !settings.tmdbKey.isEmpty {
                 statusText = "Loading episode details from TMDB…"
                 let tmdbStart = ContinuousClock.now
                 defer { lap("Episode details (TMDB)", since: tmdbStart, detail: detail) }
-                group.tmdb = try? await TMDBClient(key: settings.tmdbKey)
-                    .series(tvdbID: series.id, seasons: [group.season, 0])
-                if let tmdb = group.tmdb { group.episodes = tmdb.applyRuntimes(to: group.episodes) }
+                var seasons: Set<Int> = [group.season, 0]
+                let airedByID = Dictionary(group.aired.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                for episode in group.episodes + group.altEpisodes where episode.season == group.season {
+                    if let counterpart = airedByID[episode.id] { seasons.insert(counterpart.season) }
+                }
+                group.tmdb = try? await TMDBClient(key: settings.tmdbKey).series(tvdbID: series.id, seasons: Array(seasons).sorted())
+                if let tmdb = group.tmdb {
+                    group.aired = tmdb.applyRuntimes(to: group.aired)
+                    let runtimes = Dictionary(group.aired.compactMap { episode in episode.runtime.map { (episode.id, $0) } },
+                                              uniquingKeysWith: { first, _ in first })
+                    func withRuntimes(_ list: [EpisodeInfo]) -> [EpisodeInfo] {
+                        list.map { var episode = $0; if let runtime = runtimes[episode.id] { episode.runtime = runtime }; return episode }
+                    }
+                    group.episodes = order == .dvd ? withRuntimes(group.episodes) : group.aired
+                    group.altEpisodes = withRuntimes(group.altEpisodes)
+                }
                 statusText = nil
             }
         } catch {
@@ -417,20 +472,81 @@ final class ScanModel {
         assignEpisodes(groupKey: groupKey)
         if settings.compareStills, !group.episodes.isEmpty {
             let start = ContinuousClock.now
-            await compareStills(groupKey: groupKey, settings: settings)
+            await compareStills(groupKey: groupKey, settings: settings, probes: probes)
             lap("Credits and frames", since: start, detail: detail)
+            if !probes.isEmpty { decideOrder(groupKey: groupKey, probes: probes, settings: settings) }
         }
+    }
+
+    /// Named files of this season from the library folder of the series (not the files being scanned).
+    private func orderProbes(group: SeriesGroup, series: SeriesCandidate, settings: AppSettings) async -> [OrderProbe] {
+        guard let probe = FFProbe.locate(override: settings.ffprobePath) else { return [] }
+        let index = LibraryIndex.load(roots: settings.seriesFolders.map { URL(fileURLWithPath: $0) })
+        let hits = index.matches(for: group.query)
+        guard let entry = hits.first(where: { $0.tvdbID == series.id })
+                ?? hits.first(where: { $0.year != nil && $0.year == series.year })
+                ?? (hits.count == 1 ? hits[0] : nil) else { return [] }
+        let scanned = Set(episodeItems.filter { ScanModel.groupKey(for: $0) == group.key }.map(\.url))
+        var named: [(url: URL, episode: Int)] = []
+        for url in Scanner.findVideos(in: entry.folder) where !scanned.contains(url) {
+            if let number = LibrarySampler.parseEpisode(fileName: url.lastPathComponent), number.season == group.season {
+                named.append((url, number.episode))
+            }
+        }
+        named.sort { $0.episode < $1.episode }
+        guard named.count >= 2 else { return [] }
+        // Up to four, spread over the season.
+        let wanted = min(4, named.count)
+        let picks = (0..<wanted).map { named[$0 * (named.count - 1) / max(wanted - 1, 1)] }
+        statusText = "Reading \(picks.count) library files to learn the episode order…"
+        let probed = await Scanner.probeFiles(picks.map(\.url), probe: probe)
+        return picks.compactMap { pick in
+            guard let item = probed.first(where: { $0.url == pick.url }), let duration = item.info?.duration else { return nil }
+            return OrderProbe(url: pick.url, duration: duration, season: group.season, episode: pick.episode)
+        }
+    }
+
+    /// Compares what the credits and frames of the library files say with the two numberings and keeps the better one.
+    private func decideOrder(groupKey: String, probes: [OrderProbe], settings: AppSettings) {
+        guard var group = seriesGroups[groupKey], let series = group.selected, !group.altEpisodes.isEmpty else { return }
+        let cleaned = EpisodeAssigner.removingHubs(group.evidence)
+        let detected = OrderDetector.detect(
+            probes: probes.map { OrderDetector.Probe(season: $0.season, episode: $0.episode, evidence: cleaned[$0.url.path]) },
+            aired: group.aired, dvd: group.altEpisodes)
+        let names = probes.map { "S\(String(format: "%02d", $0.season))E\(String(format: "%02d", $0.episode))" }.joined(separator: ", ")
+        if let detected {
+            settings.seriesOrders[String(series.id)] = detected == .dvd ? "dvd" : "default"
+            group.order = detected
+            if detected == .dvd { group.episodes = group.altEpisodes }
+            group.orderNote = "Episode order: \(detected == .dvd ? "DVD" : "aired"), learned from library files (\(names))"
+        } else {
+            group.orderNote = "Aired and DVD order differ for this series; the library files (\(names)) did not settle which one is used: aired order"
+        }
+        group.altEpisodes = []
+        seriesGroups[groupKey] = group
+        assignEpisodes(groupKey: groupKey)
     }
 
     /// Looks inside the files: reads the credits and compares frames with the episode stills
     /// of TheTVDB and TMDB. Credits come first; frames are only compared where the credits weren't clear.
-    private func compareStills(groupKey: String, settings: AppSettings) async {
+    private func compareStills(groupKey: String, settings: AppSettings, probes: [OrderProbe] = []) async {
         guard let group = seriesGroups[groupKey],
               let ffmpeg = FrameExtractor.locate(nextTo: FFProbe.locate(override: settings.ffprobePath)) else { return }
         let extractor = FrameExtractor(ffmpeg: ffmpeg)
         let members = episodeItems.filter { ScanModel.groupKey(for: $0) == groupKey }
-        let candidates = EpisodeAssigner.candidates(season: group.season, episodes: group.episodes,
-                                                    durations: members.map { $0.info?.duration ?? 0 })
+        let durations = members.map { $0.info?.duration ?? 0 }
+        // Candidates as the aired list knows them (TMDB's data is keyed by it), from both numberings while
+        // the order is still open.
+        let airedByID = Dictionary(group.aired.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var candidates = EpisodeAssigner.candidates(season: group.season, episodes: group.episodes, durations: durations)
+            .map { airedByID[$0.id] ?? $0 }
+        if !group.altEpisodes.isEmpty {
+            let known = Set(candidates.map(\.id))
+            candidates += EpisodeAssigner.candidates(season: group.season, episodes: group.altEpisodes, durations: durations)
+                .filter { !known.contains($0.id) }.map { airedByID[$0.id] ?? $0 }
+        }
+        let subjects = members.map { EvidenceSubject(url: $0.url, duration: $0.info?.duration ?? 0) }
+            + probes.map { EvidenceSubject(url: $0.url, duration: $0.duration) }
         defer { statusText = nil }
 
         #if canImport(Vision)
@@ -439,10 +555,10 @@ final class ScanModel {
         var decided = Set<URL>()
         let titles: [Int: String] = candidates.reduce(into: [:]) { if let name = $1.name { $0[$1.id] = name } }
         do {
-            for (index, item) in members.enumerated() {
-                statusText = "Reading credits of file \(index + 1) of \(members.count)…"
+            for (index, item) in subjects.enumerated() {
+                statusText = "Reading credits of file \(index + 1) of \(subjects.count)…"
                 // The opening usually settles it; the end credits (cast) are only read when it doesn't.
-                let duration = item.info?.duration ?? 0
+                let duration = item.duration
                 let name = item.url.lastPathComponent
                 var lines: [String] = []
                 for (part, isEnd) in [("opening", false), ("end credits", true)] {
@@ -468,7 +584,7 @@ final class ScanModel {
         }
 
         // 2. Frames against stills, for the files the credits didn't settle.
-        let open = members.filter { !decided.contains($0.url) }
+        let open = subjects.filter { !decided.contains($0.url) }
         guard !open.isEmpty else { return }
         var stills: [Int: [URL]] = [:]
         let stillsStart = ContinuousClock.now
@@ -490,7 +606,7 @@ final class ScanModel {
         for (index, item) in open.enumerated() {
             statusText = "Reading key frames of file \(index + 1) of \(open.count)…"
             let extractStart = ContinuousClock.now
-            let keyframes = await extractor.keyframes(for: item.url, duration: item.info?.duration ?? 0)
+            let keyframes = await extractor.keyframes(for: item.url, duration: item.duration)
             lap("Key frames: extract", since: extractStart, detail: "\(item.url.lastPathComponent), \(keyframes.count) frames")
             statusText = "Comparing file \(index + 1) of \(open.count) with episode stills…"
             let compareStart = ContinuousClock.now
@@ -511,12 +627,14 @@ final class ScanModel {
             EpisodeFile(id: $0.url.path, disc: $0.label.disc, titleIndex: $0.label.titleIndex,
                         duration: $0.info?.duration ?? 0)
         }
+        let memberPaths = Set(members.map { $0.url.path })
         let result = EpisodeAssigner.assign(files: files, season: group.season, episodes: group.episodes,
-                                            images: group.evidence)
+                                            images: group.evidence.filter { memberPaths.contains($0.key) })
         for item in members {
             let assignment = result[item.url.path]
             let confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)
             var notes = assignment?.notes ?? []
+            if let orderNote = group.orderNote { notes.append(orderNote) }
             if group.selected == nil, !group.candidates.isEmpty {
                 notes = ["Several series are called \"\(group.query)\": pick one"]
             } else if group.seriesConfidence < Classifier.askThreshold, group.selected != nil {

@@ -53,10 +53,14 @@ struct SettingsView: View {
                         LabeledContent("Remembered series", value: "\(settings.seriesChoices.count)")
                         Button("Forget Series Choices") { settings.seriesChoices = [:] }
                     }
+                    if !settings.seriesOrders.isEmpty {
+                        LabeledContent("Remembered episode orders", value: "\(settings.seriesOrders.count)")
+                        Button("Forget Episode Orders") { settings.seriesOrders = [:] }
+                    }
                 } header: {
                     Text("Series")
                 } footer: {
-                    Text("Use the same order as the series in Jellyfin (Edit Metadata → Display Order). Comparing stills needs ffmpeg and takes about a minute per season.")
+                    Text("Automatic looks at episode files already in your library and uses the numbering they follow (aired or DVD); otherwise pick the order you use in Jellyfin (Edit Metadata → Display Order). Comparing stills needs ffmpeg and takes about a minute per season.")
                 }
                 Section {
                     TextField("ffprobe path", text: $settings.ffprobePath, prompt: Text("Automatic"))

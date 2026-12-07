@@ -14,9 +14,19 @@ public enum TheTVDB {
 public enum EpisodeOrder: String, Sendable, CaseIterable, Identifiable {
     case aired = "default"
     case dvd = "dvd"
+    /// Works out per series which of the two the library uses (see `OrderDetector`).
+    case auto = "auto"
 
     public var id: String { rawValue }
-    public var title: String { self == .aired ? "Aired (Jellyfin default)" : "DVD" }
+    public var title: String {
+        switch self {
+        case .aired: return "Aired (Jellyfin default)"
+        case .dvd: return "DVD"
+        case .auto: return "Automatic (learn from library)"
+        }
+    }
+    /// The season type in TheTVDB's URLs.
+    public var tvdbPath: String { self == .dvd ? "dvd" : "default" }
 }
 
 public struct SeriesCandidate: Sendable, Equatable, Identifiable {
@@ -114,10 +124,10 @@ public actor TVDBClient: SeriesDatabase {
     }
 
     public func episodes(seriesID: Int, order: EpisodeOrder, language: String) async throws -> [EpisodeInfo] {
-        let base = try await pagedEpisodes("series/\(seriesID)/episodes/\(order.rawValue)", translated: false)
+        let base = try await pagedEpisodes("series/\(seriesID)/episodes/\(order.tvdbPath)", translated: false)
         // Translated names; missing translations keep the default name.
         guard let translated = try? await pagedEpisodes(
-            "series/\(seriesID)/episodes/\(order.rawValue)/\(language)", translated: true) else { return base }
+            "series/\(seriesID)/episodes/\(order.tvdbPath)/\(language)", translated: true) else { return base }
         let names = Dictionary(translated.compactMap { episode in episode.name.map { (episode.id, $0) } },
                                uniquingKeysWith: { first, _ in first })
         return base.map { episode in

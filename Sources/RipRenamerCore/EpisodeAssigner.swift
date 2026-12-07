@@ -60,7 +60,7 @@ public enum EpisodeAssigner {
     /// An episode that comes out on top for three or more files (a two-parter with the whole staff in its credits,
     /// a generic still) says nothing about any of them: only one file can be that episode. Such episodes are
     /// dropped from the evidence before the rest is compared again.
-    static func removingHubs(_ images: [String: ImageEvidence.FileEvidence]) -> [String: ImageEvidence.FileEvidence] {
+    public static func removingHubs(_ images: [String: ImageEvidence.FileEvidence]) -> [String: ImageEvidence.FileEvidence] {
         var tops: [Int: Int] = [:]
         for evidence in images.values {
             guard let best = evidence.similarity.max(by: { $0.value < $1.value }), best.value >= 0.99 else { continue }

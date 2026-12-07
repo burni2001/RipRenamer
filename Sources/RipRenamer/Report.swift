@@ -164,6 +164,7 @@ extension ScanModel {
         let pickable = group.pickable
         out.append("episodes loaded: \(group.episodes.count), season \(group.season): "
                    + "\(pickable.filter { $0.season == group.season }.count), specials: \(pickable.filter { $0.season == 0 }.count)")
+        out.append("episode order used: \(group.order == .dvd ? "DVD" : "aired")" + (group.orderNote.map { " – \($0)" } ?? ""))
         for episode in pickable.filter({ $0.season == group.season }).prefix(30) {
             out.append("  \(Format.episode(episode))" + (episode.aired.map { " · aired \($0)" } ?? ""))
         }

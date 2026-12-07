@@ -16,6 +16,9 @@ final class AppSettings {
     /// TheTVDB series the user picked per search text, e.g. "doctor who" → 78804.
     var seriesChoices: [String: Int] { didSet { defaults.set(seriesChoices, forKey: Keys.seriesChoices) } }
 
+    /// Episode order found per series (TheTVDB ID as text → "default" or "dvd").
+    var seriesOrders: [String: String] { didSet { defaults.set(seriesOrders, forKey: Keys.seriesOrders) } }
+
     var tmdbKey: String {
         didSet { Keychain.save(tmdbKey, account: Keys.tmdbAccount) }
     }
@@ -31,8 +34,9 @@ final class AppSettings {
             ?? ["/Volumes/Medien/Serien", "/Volumes/Medien3/Serien"]
         ffprobePath = defaults.string(forKey: Keys.ffprobe) ?? ""
         compareStills = defaults.object(forKey: Keys.compareStills) as? Bool ?? true
-        episodeOrder = EpisodeOrder(rawValue: defaults.string(forKey: Keys.order) ?? "") ?? .aired
+        episodeOrder = EpisodeOrder(rawValue: defaults.string(forKey: Keys.order) ?? "") ?? .auto
         seriesChoices = defaults.dictionary(forKey: Keys.seriesChoices) as? [String: Int] ?? [:]
+        seriesOrders = defaults.dictionary(forKey: Keys.seriesOrders) as? [String: String] ?? [:]
         tmdbKey = Keychain.load(account: Keys.tmdbAccount) ?? ""
         tvdbKey = Keychain.load(account: Keys.tvdbAccount) ?? ""
     }
@@ -45,6 +49,7 @@ final class AppSettings {
         static let order = "episodeOrder"
         static let compareStills = "compareStills"
         static let seriesChoices = "seriesChoices"
+        static let seriesOrders = "seriesOrders"
         static let tmdbAccount = "tmdb-api-key"
         static let tvdbAccount = "tvdb-api-key"
     }
