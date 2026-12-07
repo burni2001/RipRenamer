@@ -437,7 +437,8 @@ final class ScanModel {
         // 1. Credits: "Written by …", "Directed by …" and the cast, matched with TMDB.
         let credits = group.tmdb?.credits(for: candidates) ?? [:]
         var decided = Set<URL>()
-        if !credits.isEmpty {
+        let titles: [Int: String] = candidates.reduce(into: [:]) { if let name = $1.name { $0[$1.id] = name } }
+        do {
             for (index, item) in members.enumerated() {
                 statusText = "Reading credits of file \(index + 1) of \(members.count)…"
                 // The opening usually settles it; the end credits (cast) are only read when it doesn't.
@@ -457,7 +458,8 @@ final class ScanModel {
                     lines += found
                 }
                 let scores = CreditMatcher.scores(text: lines, credits: credits)
-                let evidence = CreditMatcher.evidence(scores)
+                let evidence = ImageEvidence.FileEvidence.combine(CreditMatcher.evidence(scores),
+                                                                    TitleMatcher.evidence(text: lines, titles: titles))
                 seriesGroups[groupKey]?.credits[item.url.path] = evidence
                 seriesGroups[groupKey]?.creditNames[item.url.path] = CreditMatcher.foundNames(text: lines, credits: credits)
                 if (evidence?.strength ?? 0) >= 0.6 { decided.insert(item.url) }

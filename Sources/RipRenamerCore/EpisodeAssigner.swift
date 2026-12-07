@@ -47,13 +47,36 @@ public enum EpisodeAssigner {
     public static let specialWindowDays: Double = 200
 
     public static func assign(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
-                              images: [String: ImageEvidence.FileEvidence] = [:]) -> [String: EpisodeAssignment] {
+                              images rawImages: [String: ImageEvidence.FileEvidence] = [:]) -> [String: EpisodeAssignment] {
+        let images = removingHubs(rawImages)
         let first = assignPass(files: files, season: season, episodes: episodes, images: images, offset: 0)
         // Titles missing from the folder (moved away, ripped elsewhere) shift every disc position.
         // Files that credits or frames pinned down show the shift; the others are then judged by it.
         let offset = estimatedOffset(files: files, season: season, episodes: episodes, images: images, assigned: first)
         guard offset != 0 else { return first }
         return assignPass(files: files, season: season, episodes: episodes, images: images, offset: offset)
+    }
+
+    /// An episode that comes out on top for three or more files (a two-parter with the whole staff in its credits,
+    /// a generic still) says nothing about any of them: only one file can be that episode. Such episodes are
+    /// dropped from the evidence before the rest is compared again.
+    static func removingHubs(_ images: [String: ImageEvidence.FileEvidence]) -> [String: ImageEvidence.FileEvidence] {
+        var tops: [Int: Int] = [:]
+        for evidence in images.values {
+            guard let best = evidence.similarity.max(by: { $0.value < $1.value }), best.value >= 0.99 else { continue }
+            tops[best.key, default: 0] += 1
+        }
+        let hubs = Set(tops.filter { $0.value >= 3 }.keys)
+        guard !hubs.isEmpty else { return images }
+        return images.mapValues { evidence in
+            guard evidence.similarity.keys.contains(where: hubs.contains) else { return evidence }
+            var rest = evidence.similarity.filter { !hubs.contains($0.key) }
+            guard let top = rest.values.max(), top > 0 else { return ImageEvidence.FileEvidence(similarity: [:], strength: 0) }
+            rest = rest.mapValues { $0 / top }
+            let second = rest.values.sorted(by: >).dropFirst().first ?? 0
+            let strength = evidence.strength * min(1, (1 - second) / 0.3)
+            return ImageEvidence.FileEvidence(similarity: rest, strength: strength)
+        }
     }
 
     /// How far the folder's disc positions are off, judged from files whose episode is certain.
@@ -105,7 +128,7 @@ public enum EpisodeAssigner {
             var partRow: [(order: Double, runtime: Double, image: Double?)] = []
             let evidence = images[file.id]
             // Credits or frames that clearly single out one episode outweigh the disc order.
-            let decisive = (evidence?.strength ?? 0) >= 0.5 && (evidence?.similarity.values.contains { $0 >= 0.99 } ?? false)
+            let decisive = (evidence?.strength ?? 0) >= 0.5 && (evidence?.similarity.values.contains { $0 >= 0.75 } ?? false)
             for (index, episode) in candidates.enumerated() {
                 let orderScore: Double
                 if specialsDisc {
@@ -178,6 +201,10 @@ public enum EpisodeAssigner {
                     confidence = min(confidence, 0.5)
                     notes.append("Earlier discs are missing, so the position is a guess")
                 }
+            }
+            if part.runtime < 1, part.runtime > 0, let runtime = episode.runtime {
+                confidence = min(confidence, 0.6)
+                notes.append("Length \(Int((file.duration / 60).rounded())) min, listed runtime \(runtime) min")
             }
             if part.runtime == 0, let runtime = episode.runtime {
                 confidence = min(confidence, 0.4)
