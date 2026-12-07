@@ -145,7 +145,10 @@ public enum EpisodeAssigner {
                     ?? ((evidence?.strength ?? 0) >= 0.5 ? 0.2 : nil)
                 // Listed runtimes are often off (TheTVDB especially, for specials). Credits or frames that
                 // clearly point to one episode outweigh a length mismatch.
-                if let image, image >= 0.99, (evidence?.strength ?? 0) >= 0.5 { runtime = max(runtime, 0.6) }
+                if let image, image >= 0.99, (evidence?.strength ?? 0) >= 0.5, let listed = episode.runtime, listed > 0,
+                   file.duration / 60 / Double(listed) > 0.6, file.duration / 60 / Double(listed) < 1.6 {
+                    runtime = max(runtime, 0.6)
+                }
                 row.append(combine(order: orderScore, runtime: runtime, image: image, strength: evidence?.strength ?? 0, decisive: decisive))
                 partRow.append((orderScore, runtime, image))
             }
@@ -189,6 +192,17 @@ public enum EpisodeAssigner {
             if let own = images[file.id], own.strength < 0.3, (part.image ?? 0) < 0.99 {
                 confidence = min(confidence, 0.55)
                 notes.append("Credits and frames don't single out an episode; this rests on disc order and length")
+            }
+            if let image = part.image, image < 0.5 {
+                let better = parts[fileIndex].contains { ($0.image ?? 0) >= 0.99 }
+                if better {
+                    confidence = min(confidence, 0.5)
+                    notes.append("Credits or frames point to a different episode than the disc order does")
+                }
+            }
+            if images[file.id] == nil, !images.isEmpty, !specialsDisc {
+                confidence = min(confidence, 0.6)
+                notes.append("No credits or frames matched; this rests on disc order and length")
             }
             if let image = part.image, let strength = images[file.id]?.strength {
                 if image >= 0.99 && strength >= 0.3 {
