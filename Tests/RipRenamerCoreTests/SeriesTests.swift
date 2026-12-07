@@ -115,6 +115,34 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
         #expect(result["d1t1"]?.episode?.number == 2)
     }
 
+    @Test func fileOfWrongLengthIsFlaggedAsExtra() {
+        // Three episodes of 45 min plus a 12 min clip on the disc.
+        let files = [file(1, 0), file(1, 1), file(1, 2), file(1, 3, minutes: 12)]
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: episodes(season: 1, count: 13))
+        #expect(result["d1t3"]?.likelyExtra == true)
+        #expect((result["d1t3"]?.confidence ?? 1) < Classifier.askThreshold)
+        #expect(result["d1t0"]?.likelyExtra == false)
+        #expect(result["d1t2"]?.likelyExtra == false)
+    }
+
+    @Test func extraWithoutCreditsWhileEpisodesHaveThem() {
+        // All episodes are 45 min, so the length alone doesn't tell; the extra has no matching credits.
+        let files = [file(1, 0, minutes: 51), file(1, 1), file(1, 2), file(1, 3)]
+        let images: [String: ImageEvidence.FileEvidence] = [
+            "d1t1": .init(similarity: [102: 1, 101: 0], strength: 1),
+            "d1t2": .init(similarity: [103: 1, 101: 0], strength: 1),
+            "d1t3": .init(similarity: [104: 1, 101: 0], strength: 1),
+        ]
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: episodes(season: 1, count: 13), images: images)
+        #expect(result["d1t0"]?.likelyExtra == true)
+        #expect(result["d1t1"]?.likelyExtra == false)
+    }
+
+    @Test func moreFilesThanEpisodesAreExtras() {
+        let result = EpisodeAssigner.assign(files: [file(1, 0), file(1, 1)], season: 1, episodes: episodes(season: 1, count: 1))
+        #expect(result["d1t1"]?.likelyExtra == true)
+    }
+
     @Test func clearLeadGivesConfidenceEvenWhenDiscOrderIsOff() {
         // Only one title of a disc is in the folder, so disc order says episode 1, but length and credits say 13.
         var list = episodes(season: 1, count: 13, runtime: 43)

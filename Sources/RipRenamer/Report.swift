@@ -18,6 +18,7 @@ extension ScanModel {
         case .movie, .episode:
             if (item.classification?.needsReview ?? false) && kindOverrides[item.url] == nil { return true }
             guard hasProposal(item) else { return false }
+            if episodeProposals[item.url]?.likelyExtra == true { return true }
             if newName(for: item) == nil { return true }
             return (confidence(for: item) ?? 0) < Classifier.askThreshold
         }
@@ -116,6 +117,7 @@ extension ScanModel {
             let group = seriesGroups[proposal.groupKey]
             out.append("episode match: " + (episode(for: item).map { Format.episode($0) } ?? "none")
                        + " (confidence \(Int(proposal.confidence * 100)) %\(proposal.chosenByHand ? ", chosen by hand" : ""))")
+            if proposal.likelyExtra { out.append("  flagged as a likely extra") }
             for note in proposal.notes { out.append("  note: \(note)") }
             if let evidence = group?.evidence[item.url.path] {
                 let top = evidence.similarity.sorted { $0.value > $1.value }.prefix(3).map { id, value -> String in

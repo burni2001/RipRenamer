@@ -19,11 +19,15 @@ public struct EpisodeAssignment: Sendable, Equatable {
     public var episode: EpisodeInfo?
     public var confidence: Double
     public var notes: [String]
+    /// The file fits no episode of the season: its length is off and no credits or frames point to one.
+    /// Typically a bonus feature that was ripped by mistake.
+    public var likelyExtra: Bool
 
-    public init(episode: EpisodeInfo?, confidence: Double, notes: [String] = []) {
+    public init(episode: EpisodeInfo?, confidence: Double, notes: [String] = [], likelyExtra: Bool = false) {
         self.episode = episode
         self.confidence = confidence
         self.notes = notes
+        self.likelyExtra = likelyExtra
     }
 }
 
@@ -87,8 +91,10 @@ public enum EpisodeAssigner {
         let takenElsewhere = Set(assignment.compactMap { $0 })
         for (fileIndex, file) in ordered.enumerated() {
             guard let episodeIndex = assignment[fileIndex] else {
-                result[file.id] = EpisodeAssignment(episode: nil, confidence: 0,
-                                                    notes: ["More files than episodes in season \(season)"])
+                result[file.id] = EpisodeAssignment(
+                    episode: nil, confidence: 0,
+                    notes: ["More files than episodes in season \(season): probably an extra or a duplicate"],
+                    likelyExtra: true)
                 continue
             }
             let episode = candidates[episodeIndex]
@@ -102,7 +108,7 @@ public enum EpisodeAssigner {
             // The score is low when the folder holds only part of a disc (the disc order is then off),
             // but a clear lead over every other episode still makes the match trustworthy.
             let lead = score - runnerUp
-            if lead >= 0.2 { confidence = max(confidence, min(0.85, 0.55 + lead)) }
+            if lead >= 0.12 { confidence = max(confidence, min(0.85, 0.58 + lead)) }
             var notes = ["Disc \(file.disc.map(String.init) ?? "?"), title \(file.titleIndex.map(String.init) ?? "?") → \(episode.code)"]
             if score - runnerUp < 0.1 {
                 confidence = min(confidence, 0.6)
@@ -125,7 +131,23 @@ public enum EpisodeAssigner {
                 notes.append("Length \(Int((file.duration / 60).rounded())) min, listed runtime \(runtime) min")
             }
             if episode.season == 0 { notes.append("Special") }
-            result[file.id] = EpisodeAssignment(episode: episode, confidence: confidence, notes: notes)
+
+            // A file that fits no episode is probably an extra that was ripped by mistake.
+            let own = images[file.id]
+            let supported = (part.image ?? 0) >= 0.99 && (own?.strength ?? 0) >= 0.3
+            let lengthOff = part.runtime == 0 && episode.runtime != nil
+            let othersHaveEvidence = images.keys.filter { $0 != file.id }.count >= 2
+            let unconfirmed = own == nil && othersHaveEvidence && part.runtime < 1
+            var likelyExtra = false
+            if !supported && (lengthOff || unconfirmed) {
+                likelyExtra = true
+                confidence = min(confidence, 0.3)
+                notes.append("Looks like an extra: "
+                             + (lengthOff ? "its length fits no episode" : "no credits or frames match an episode")
+                             + ". Right-click → Ignore if it is one.")
+            }
+            result[file.id] = EpisodeAssignment(episode: episode, confidence: confidence, notes: notes,
+                                                likelyExtra: likelyExtra)
         }
         return result
     }

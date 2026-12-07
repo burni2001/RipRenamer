@@ -66,6 +66,8 @@ struct EpisodeProposal: Equatable {
     var confidence: Double = 0
     var notes: [String] = []
     var chosenByHand = false
+    /// The file fits no episode: probably a bonus feature ripped by mistake.
+    var likelyExtra = false
 }
 
 @MainActor
@@ -409,7 +411,7 @@ final class ScanModel {
             episodeProposals[item.url] = EpisodeProposal(
                 groupKey: groupKey, episodeID: assignment?.episode?.id,
                 include: assignment?.episode != nil && confidence >= Classifier.askThreshold,
-                confidence: confidence, notes: notes)
+                confidence: confidence, notes: notes, likelyExtra: assignment?.likelyExtra ?? false)
         }
     }
 

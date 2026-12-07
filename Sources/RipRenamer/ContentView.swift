@@ -307,6 +307,12 @@ struct TypeBadge: View {
                 Text(override.rawValue)
             }
             .help("Set by you")
+        } else if model.episodeProposals[item.url]?.likelyExtra == true {
+            HStack(spacing: 4) {
+                Image(systemName: "paperclip").foregroundStyle(.orange)
+                Text("Maybe extra")
+            }
+            .help("Fits no episode of this season. Right-click → Ignore if it is a bonus feature.")
         } else if let classification = item.classification {
             HStack(spacing: 4) {
                 Image(systemName: classification.needsReview ? "questionmark.circle.fill" : "checkmark.circle.fill")
