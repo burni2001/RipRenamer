@@ -291,7 +291,8 @@ final class ScanModel {
               let ffmpeg = FrameExtractor.locate(nextTo: FFProbe.locate(override: settings.ffprobePath)) else { return }
         let extractor = FrameExtractor(ffmpeg: ffmpeg)
         let members = episodeItems.filter { ScanModel.groupKey(for: $0) == groupKey }
-        let candidates = EpisodeAssigner.candidates(season: group.season, episodes: group.episodes)
+        let candidates = EpisodeAssigner.candidates(season: group.season, episodes: group.episodes,
+                                                    durations: members.map { $0.info?.duration ?? 0 })
         defer { statusText = nil }
 
         #if canImport(Vision)

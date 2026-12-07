@@ -41,19 +41,19 @@ public enum EpisodeAssigner {
     public static func assign(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
                               images: [String: ImageEvidence.FileEvidence] = [:]) -> [String: EpisodeAssignment] {
         var result: [String: EpisodeAssignment] = [:]
+        let specialsDisc = season == 0
         let seasonEpisodes = episodes.filter { $0.season == season && season != 0 }.sorted { $0.number < $1.number }
+        let candidates = candidates(season: season, episodes: episodes, durations: files.map(\.duration))
 
-        if season == 0 || seasonEpisodes.isEmpty {
-            let note = season == 0 ? "Specials disc: pick the special by hand"
-                                   : "TheTVDB lists no episodes for season \(season)"
+        if candidates.isEmpty {
+            let note = specialsDisc ? "No special of about this length on TheTVDB"
+                                    : "TheTVDB lists no episodes for season \(season)"
             for file in files {
                 result[file.id] = EpisodeAssignment(episode: nil, confidence: 0, notes: [note])
             }
             return result
         }
 
-        let specials = nearbySpecials(episodes: episodes, season: seasonEpisodes)
-        let candidates = seasonEpisodes + specials
         let (expected, guessed) = expectedPositions(files: files)
         let ordered = files.sorted { order($0) < order($1) }
 
@@ -66,7 +66,9 @@ public enum EpisodeAssigner {
             let evidence = images[file.id]
             for (index, episode) in candidates.enumerated() {
                 let orderScore: Double
-                if index < seasonEpisodes.count {
+                if specialsDisc {
+                    orderScore = 0.5 // specials have no disc order to go by
+                } else if index < seasonEpisodes.count {
                     let position = Double(expected[file.id] ?? 0)
                     orderScore = exp(-abs(Double(index) - position) / 1.5)
                 } else {
@@ -107,7 +109,7 @@ public enum EpisodeAssigner {
                     notes.append("Credits and frames point to another episode")
                 }
             } else {
-                if guessed.contains(file.id) {
+                if guessed.contains(file.id), !specialsDisc {
                     confidence = min(confidence, 0.5)
                     notes.append("Earlier discs are missing, so the position is a guess")
                 }
@@ -177,10 +179,23 @@ public enum EpisodeAssigner {
     }
 
     /// Season episodes plus nearby specials: everything a file of this season could be.
-    public static func candidates(season: Int, episodes: [EpisodeInfo]) -> [EpisodeInfo] {
-        let seasonEpisodes = episodes.filter { $0.season == season && season != 0 }
+    /// On a specials disc (season 0) these are the specials with a plausible length for one of the files;
+    /// shorts like Tardisodes and minisodes are left out.
+    public static func candidates(season: Int, episodes: [EpisodeInfo], durations: [TimeInterval] = []) -> [EpisodeInfo] {
+        if season == 0 {
+            let lengths = durations.filter { $0 > 0 }.map { $0 / 60 }
+            return episodes.filter { episode in
+                guard episode.season == 0 else { return false }
+                guard let runtime = episode.runtime, runtime >= 20 else { return episode.runtime == nil && lengths.isEmpty }
+                return lengths.isEmpty || lengths.contains { abs($0 - Double(runtime)) <= specialLengthWindow }
+            }
+        }
+        let seasonEpisodes = episodes.filter { $0.season == season }
         return seasonEpisodes + nearbySpecials(episodes: episodes, season: seasonEpisodes)
     }
+
+    /// Minutes a file may differ from a special's runtime to be considered for it.
+    public static let specialLengthWindow: Double = 8
 
     /// Specials (season 0) that aired shortly before, during or after the season.
     static func nearbySpecials(episodes: [EpisodeInfo], season: [EpisodeInfo]) -> [EpisodeInfo] {

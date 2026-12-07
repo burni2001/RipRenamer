@@ -277,7 +277,9 @@ public actor TVDBClient: SeriesDatabase {
         var candidate: SeriesCandidate? {
             guard let tvdbID, let id = Int(tvdbID), let name else { return nil }
             let others = Array((translations ?? [:]).values) + (aliases ?? [])
-            return SeriesCandidate(id: id, name: name, year: year.flatMap { Int($0.prefix(4)) }, aliases: others,
+            // TheTVDB tells same-named series apart with "(2005)" in the name; keep that year, not in the name.
+            let (plain, nameYear) = SeriesMatcher.splitYear(name)
+            return SeriesCandidate(id: id, name: plain, year: nameYear ?? year.flatMap { Int($0.prefix(4)) }, aliases: others,
                                    imageURL: TVDBClient.artworkURL(imageURL), network: network?.nilIfBlank,
                                    overview: (overviews?["deu"] ?? overviews?["eng"] ?? overview)?.nilIfBlank,
                                    country: country?.nilIfBlank)
@@ -286,6 +288,13 @@ public actor TVDBClient: SeriesDatabase {
 }
 
 public enum SeriesMatcher {
+    /// "Doctor Who (2005)" → ("Doctor Who", 2005). Names without a trailing year are returned as they are.
+    public static func splitYear(_ name: String) -> (String, Int?) {
+        guard let match = DiscLabelParser.firstMatch(#"\s*\((19\d{2}|20\d{2})\)\s*$"#, in: name) else { return (name, nil) }
+        let plain = String(name[..<match.range.lowerBound]).trimmingCharacters(in: .whitespaces)
+        return plain.isEmpty ? (name, nil) : (plain, Int(match.groups[0]))
+    }
+
     /// TheTVDB language for episode titles: German when the rip has German audio.
     public static func language(for quality: Quality?) -> String {
         (quality?.language ?? "").hasPrefix("German") ? "deu" : "eng"

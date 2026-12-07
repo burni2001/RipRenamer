@@ -115,8 +115,41 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
         #expect(result["d1t1"]?.episode?.number == 2)
     }
 
-    @Test func specialsArePickedByHand() {
-        let result = EpisodeAssigner.assign(files: [file(1, 0)], season: 0, episodes: episodes(season: 0, count: 5))
+    @Test func specialsDiscMatchesByLengthAndCredits() {
+        let list = [
+            EpisodeInfo(id: 1, season: 0, number: 9, name: "The Next Doctor", runtime: 61, aired: "2008-12-25"),
+            EpisodeInfo(id: 2, season: 0, number: 13, name: "Planet of the Dead", runtime: 59, aired: "2009-04-11"),
+            EpisodeInfo(id: 3, season: 0, number: 14, name: "The Waters of Mars", runtime: 63, aired: "2009-11-15"),
+            EpisodeInfo(id: 4, season: 0, number: 19, name: "Tardisode 01", runtime: 1, aired: "2006-04-08"),
+            EpisodeInfo(id: 5, season: 0, number: 20, name: "Music of the Spheres", runtime: 7, aired: "2008-07-27"),
+        ]
+        let files = [file(1, 0, minutes: 63.4), file(1, 1, minutes: 61.7), file(1, 2, minutes: 65)]
+        // Lengths alone can't tell the three apart; the credits can.
+        let images = [
+            "d1t0": ImageEvidence.FileEvidence(similarity: [1: 0, 2: 0, 3: 1], strength: 0.9),
+            "d1t1": ImageEvidence.FileEvidence(similarity: [1: 1, 2: 0, 3: 0], strength: 0.9),
+            "d1t2": ImageEvidence.FileEvidence(similarity: [1: 0, 2: 1, 3: 0], strength: 0.9),
+        ]
+        let result = EpisodeAssigner.assign(files: files, season: 0, episodes: list, images: images)
+        #expect(result["d1t0"]?.episode?.id == 3)
+        #expect(result["d1t1"]?.episode?.id == 1)
+        #expect(result["d1t2"]?.episode?.id == 2)
+    }
+
+    @Test func specialsCandidatesSkipShorts() {
+        let list = [
+            EpisodeInfo(id: 1, season: 0, number: 9, runtime: 61),
+            EpisodeInfo(id: 4, season: 0, number: 19, runtime: 1),
+            EpisodeInfo(id: 6, season: 0, number: 21, runtime: 90),
+            EpisodeInfo(id: 7, season: 1, number: 1, runtime: 61),
+        ]
+        let ids = EpisodeAssigner.candidates(season: 0, episodes: list, durations: [62 * 60]).map(\.id)
+        #expect(ids == [1])
+    }
+
+    @Test func specialsDiscWithoutAnySpecialOfThatLength() {
+        let list = [EpisodeInfo(id: 4, season: 0, number: 19, runtime: 1)]
+        let result = EpisodeAssigner.assign(files: [file(1, 0)], season: 0, episodes: list)
         #expect(result["d1t0"]?.episode == nil)
     }
 }
@@ -241,6 +274,25 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
         let german = Quality(resolution: nil, source: "DVD", video: "MPEG2", audio: nil, language: "German.DL")
         #expect(SeriesMatcher.language(for: german) == "deu")
         #expect(SeriesMatcher.language(for: nil) == "eng")
+    }
+}
+
+@Suite struct SeriesNameYearTests {
+    @Test func yearMovesOutOfTheName() {
+        #expect(SeriesMatcher.splitYear("Doctor Who (2005)").0 == "Doctor Who")
+        #expect(SeriesMatcher.splitYear("Doctor Who (2005)").1 == 2005)
+        #expect(SeriesMatcher.splitYear("Doctor Who (2023)").1 == 2023)
+        #expect(SeriesMatcher.splitYear("Doctor Who").1 == nil)
+        #expect(SeriesMatcher.splitYear("Blade Runner 2049").1 == nil)
+        #expect(SeriesMatcher.splitYear("(2005)").0 == "(2005)")
+    }
+
+    @Test func candidateKeepsNameYear() throws {
+        let json = #"{"data":[{"tvdb_id":"449991","name":"Doctor Who (2023)","year":"2024"}]}"#
+        let envelope = try JSONDecoder().decode(TVDBClient.Envelope<[TVDBClient.SearchHit]>.self, from: Data(json.utf8))
+        let candidate = try #require(envelope.data?.first?.candidate)
+        #expect(candidate.name == "Doctor Who")
+        #expect(candidate.year == 2023)
     }
 }
 

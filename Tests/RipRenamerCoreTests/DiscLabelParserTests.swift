@@ -12,6 +12,13 @@ import Testing
         #expect(label == DiscLabel(title: "Breaking Bad", season: 1, disc: 2))
     }
 
+    @Test func authoringToolLabelWithPalAndDisc() {
+        let label = DiscLabelParser.parse("NINJA_SCROLL_PAL B1_t03.mkv")
+        #expect(label == DiscLabel(title: "Ninja Scroll", disc: 1, titleIndex: 3))
+        #expect(DiscLabelParser.parse("PAL JOEY").title == "Pal Joey")
+        #expect(DiscLabelParser.parse("Alien NTSC").title == "Alien")
+    }
+
     @Test func movieLabel() {
         let label = DiscLabelParser.parse("THE_MATRIX")
         #expect(label == DiscLabel(title: "The Matrix"))

@@ -64,6 +64,12 @@ public enum DiscLabelParser {
             disc = Int(match.groups[0])
             text.replaceSubrange(match.range, with: " ")
         }
+        // Authoring tool labels such as "Ninja Scroll Pal B1": a trailing "B1" is the disc, PAL/NTSC the video standard.
+        if disc == nil, let match = firstMatch(#"(?i)\bB\s*0*(\d)\s*$"#, in: text) {
+            disc = Int(match.groups[0])
+            text.replaceSubrange(match.range, with: " ")
+        }
+        text = text.replacingOccurrences(of: #"(?i)\s+(?:PAL|NTSC)\s*$"#, with: "", options: .regularExpression)
         if let match = firstMatch(#"\(?\b(19\d{2}|20\d{2})\b\)?"#, in: text) {
             year = Int(match.groups[0])
             text.replaceSubrange(match.range, with: " ")
