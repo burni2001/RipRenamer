@@ -102,9 +102,9 @@ public enum EpisodeAssigner {
             }
             if let image = part.image, let strength = images[file.id]?.strength {
                 if image >= 0.99 && strength >= 0.3 {
-                    notes.append("Frames match this episode's still on TheTVDB")
+                    notes.append("Credits or frames point to this episode")
                 } else if image < 0.5 {
-                    notes.append("Frames don't look like this episode's still")
+                    notes.append("Credits and frames point to another episode")
                 }
             } else {
                 if guessed.contains(file.id) {

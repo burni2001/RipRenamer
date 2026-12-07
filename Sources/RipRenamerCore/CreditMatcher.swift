@@ -1,0 +1,85 @@
+import Foundation
+
+/// Finds the episode whose writer, director and guest cast appear in the text read from the video
+/// (e.g. "Written by Russell T Davies", "Directed by Euros Lyn", the cast in the end credits).
+public enum CreditMatcher {
+    public struct Credits: Sendable, Equatable {
+        public var writers: [String]
+        public var directors: [String]
+        public var guests: [String]
+
+        public init(writers: [String] = [], directors: [String] = [], guests: [String] = []) {
+            self.writers = writers
+            self.directors = directors
+            self.guests = guests
+        }
+    }
+
+    /// Points per episode for the names found in the text. A name shared by several candidate
+    /// episodes (the show runner, a two-part story's director) counts only a share of its points.
+    public static func scores(text: [String], credits: [Int: Credits]) -> [Int: Double] {
+        let haystack = " " + text.map(normalize).joined(separator: " ") + " "
+        var weighted: [Int: [(name: String, weight: Double)]] = [:]
+        var episodesPerName: [String: Int] = [:]
+        for (id, credit) in credits {
+            var names: [String: Double] = [:]
+            for name in credit.guests { names[normalize(name)] = 1 }
+            for name in credit.writers + credit.directors { names[normalize(name)] = 2 }
+            let usable = names.filter { $0.key.split(separator: " ").count >= 2 }
+            weighted[id] = usable.map { ($0.key, $0.value) }
+            for name in usable.keys { episodesPerName[name, default: 0] += 1 }
+        }
+        var result: [Int: Double] = [:]
+        for (id, names) in weighted {
+            var score = 0.0
+            for (name, weight) in names where haystack.contains(" " + name + " ") {
+                score += weight / Double(episodesPerName[name] ?? 1)
+            }
+            result[id] = score
+        }
+        return result
+    }
+
+    /// The credited names (as TMDB spells them) that appear in the text.
+    public static func foundNames(text: [String], credits: [Int: Credits]) -> [String] {
+        let haystack = " " + text.map(normalize).joined(separator: " ") + " "
+        let all = Set(credits.values.flatMap { $0.writers + $0.directors + $0.guests })
+        return all.filter { name in
+            let key = normalize(name)
+            return key.split(separator: " ").count >= 2 && haystack.contains(" " + key + " ")
+        }.sorted()
+    }
+
+    /// Turns scores into evidence for the assigner. Nil when the text found nothing useful.
+    public static func evidence(_ scores: [Int: Double]) -> ImageEvidence.FileEvidence? {
+        let sorted = scores.values.sorted(by: >)
+        guard sorted.count >= 2, let best = sorted.first, best >= 1 else { return nil }
+        let similarity = scores.mapValues { $0 / best }
+        // A clear lead over the runner-up, and enough points, make the text decisive.
+        let lead = (best - sorted[1]) / best
+        let strength = min(1, lead * 1.5) * min(1, best / 2)
+        return ImageEvidence.FileEvidence(similarity: similarity, strength: strength)
+    }
+
+    /// Lowercase letters and digits only, accents removed, single spaces.
+    public static func normalize(_ text: String) -> String {
+        let folded = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en"))
+        let mapped = folded.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : " " }
+        return String(mapped).split(separator: " ").joined(separator: " ")
+    }
+}
+
+/// Mixes two kinds of evidence for one file, each counted by how clear it is.
+public extension ImageEvidence.FileEvidence {
+    static func combine(_ a: ImageEvidence.FileEvidence?, _ b: ImageEvidence.FileEvidence?) -> ImageEvidence.FileEvidence? {
+        guard let a else { return b }
+        guard let b else { return a }
+        let total = a.strength + b.strength
+        guard total > 0 else { return a }
+        var similarity: [Int: Double] = [:]
+        for id in Set(a.similarity.keys).union(b.similarity.keys) {
+            similarity[id] = ((a.similarity[id] ?? 0) * a.strength + (b.similarity[id] ?? 0) * b.strength) / total
+        }
+        return ImageEvidence.FileEvidence(similarity: similarity, strength: max(a.strength, b.strength))
+    }
+}

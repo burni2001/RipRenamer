@@ -100,7 +100,7 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
                                             images: images)
         #expect(result["d1t0"]?.episode?.number == 2)
         #expect(result["d1t1"]?.episode?.number == 1)
-        #expect(result["d1t0"]?.notes.contains("Frames match this episode's still on TheTVDB") == true)
+        #expect(result["d1t0"]?.notes.contains("Credits or frames point to this episode") == true)
     }
 
     @Test func weakFramesKeepDiscOrder() {
@@ -149,6 +149,20 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
     @Test func closeCallIsWeak() {
         let evidence = ImageEvidence.evaluate(["a": [1: 0.50, 2: 0.51, 3: 0.9]])["a"]
         #expect((evidence?.strength ?? 1) < 0.1)
+    }
+
+    @Test func stillThatMatchesEverythingIsDiscounted() {
+        // Still 9 is close to every file (a dark picture); each file's own still is only slightly closer.
+        let distances: [String: [Int: Double]] = [
+            "a": [1: 0.80, 2: 0.88, 3: 0.88, 9: 0.81],
+            "b": [1: 0.88, 2: 0.80, 3: 0.88, 9: 0.81],
+            "c": [1: 0.88, 2: 0.88, 3: 0.80, 9: 0.81],
+        ]
+        let evidence = ImageEvidence.evaluate(distances)
+        for (file, id) in [("a", 1), ("b", 2), ("c", 3)] {
+            #expect(evidence[file]?.similarity[id] == 1)
+            #expect((evidence[file]?.similarity[9] ?? 1) < 1)
+        }
     }
 
     @Test func singleStillIsNoEvidence() {
@@ -309,15 +323,26 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
     }
 
     @Test func tmdbRuntimesReplaceTheTVDBs() throws {
-        let json = #"{"episodes":[{"season_number":1,"episode_number":1,"runtime":44,"air_date":"2005-03-26"},{"season_number":1,"episode_number":2,"runtime":null},{"season_number":0,"episode_number":7,"runtime":60,"air_date":"2005-12-25"}]}"#
-        var runtimes = TMDBRuntimes()
-        runtimes.merge(try JSONDecoder().decode(TMDBClient.SeasonDetails.self, from: Data(json.utf8)))
-        let episodes = runtimes.apply(to: [
+        let json = #"{"episodes":[{"season_number":1,"episode_number":1,"runtime":44,"air_date":"2005-03-26","crew":[{"job":"Writer","name":"Russell T Davies"},{"job":"Director","name":"Keith Boak"},{"job":"Producer","name":"Phil Collinson"}],"guest_stars":[{"name":"Camille Coduri"}]},{"season_number":1,"episode_number":2,"runtime":null},{"season_number":0,"episode_number":7,"runtime":60,"air_date":"2005-12-25"}]}"#
+        let details = try JSONDecoder().decode(TMDBClient.SeasonDetails.self, from: Data(json.utf8))
+        let series = TMDBSeries(tvID: 57243, episodes: details.tmdbEpisodes)
+        let list = [
             EpisodeInfo(id: 1, season: 1, number: 1, runtime: 45),
             EpisodeInfo(id: 2, season: 1, number: 2, runtime: 45),
             EpisodeInfo(id: 3, season: 0, number: 2, runtime: 45, aired: "2005-12-25"),
-        ])
-        #expect(episodes.map(\.runtime) == [44, 45, 60])
+        ]
+        #expect(series.applyRuntimes(to: list).map(\.runtime) == [44, 45, 60])
+        let credits = series.credits(for: list)[1]
+        #expect(credits?.writers == ["Russell T Davies"])
+        #expect(credits?.directors == ["Keith Boak"])
+        #expect(credits?.guests == ["Camille Coduri"])
+    }
+
+    @Test func episodeStills() throws {
+        let json = #"{"id":1,"stills":[{"file_path":"/a.jpg"},{"file_path":"/b.jpg"},{"file_path":"/c.jpg"},{"file_path":"/d.jpg"},{"file_path":"/e.jpg"}]}"#
+        let images = try JSONDecoder().decode(TMDBClient.EpisodeImages.self, from: Data(json.utf8))
+        #expect(images.urls.count == 4)
+        #expect(images.urls.first?.absoluteString == "https://image.tmdb.org/t/p/w780/a.jpg")
     }
 
     @Test func findResult() throws {
@@ -335,5 +360,59 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
 
     @Test func shortFilesWhole() {
         #expect(FrameExtractor.window(duration: 5 * 60).length == nil)
+    }
+}
+
+@Suite struct CreditMatcherTests {
+    let credits: [Int: CreditMatcher.Credits] = [
+        1: .init(writers: ["Russell T Davies"], directors: ["Keith Boak"], guests: ["Camille Coduri", "Noel Clarke"]),
+        2: .init(writers: ["Russell T Davies"], directors: ["Euros Lyn"], guests: ["Zoë Wanamaker", "Simon Day"]),
+        3: .init(writers: ["Mark Gatiss"], directors: ["Euros Lyn"], guests: ["Simon Callow", "Eve Myles"]),
+    ]
+
+    @Test func directorAndCastDecide() throws {
+        let text = ["WRITTEN BY", "RUSSELL T DAVIES", "Directed by EUROS LYN", "Cassandra ZOE WANAMAKER", "Steward SIMON DAY"]
+        let scores = CreditMatcher.scores(text: text, credits: credits)
+        #expect(scores[2]! > scores[1]!)
+        #expect(scores[2]! > scores[3]!)
+        let evidence = try #require(CreditMatcher.evidence(scores))
+        #expect(evidence.similarity[2] == 1)
+        #expect(evidence.strength >= 0.6)
+        #expect(CreditMatcher.foundNames(text: text, credits: credits) == ["Euros Lyn", "Russell T Davies", "Simon Day", "Zoë Wanamaker"])
+    }
+
+    @Test func sharedNameAloneIsNotEnough() {
+        let scores = CreditMatcher.scores(text: ["Written by Russell T Davies"], credits: credits)
+        #expect(CreditMatcher.evidence(scores) == nil || (CreditMatcher.evidence(scores)?.strength ?? 1) < 0.6)
+    }
+
+    @Test func noTextNoEvidence() {
+        #expect(CreditMatcher.evidence(CreditMatcher.scores(text: [], credits: credits)) == nil)
+    }
+
+    @Test func partOfANameDoesNotCount() {
+        // "Simon Day" must not match inside "Simon Daytona".
+        let scores = CreditMatcher.scores(text: ["SIMON DAYTONA"], credits: credits)
+        #expect(scores[2] == 0)
+    }
+
+    @Test func normalize() {
+        #expect(CreditMatcher.normalize("Zoë  WANAMAKER!") == "zoe wanamaker")
+    }
+}
+
+@Suite struct EvidenceCombineTests {
+    @Test func strongerEvidenceWins() {
+        let credits = ImageEvidence.FileEvidence(similarity: [1: 0, 2: 1], strength: 0.9)
+        let frames = ImageEvidence.FileEvidence(similarity: [1: 1, 2: 0], strength: 0.1)
+        let combined = ImageEvidence.FileEvidence.combine(frames, credits)
+        #expect((combined?.similarity[2] ?? 0) > (combined?.similarity[1] ?? 1))
+        #expect(combined?.strength == 0.9)
+    }
+
+    @Test func oneSideOnly() {
+        let frames = ImageEvidence.FileEvidence(similarity: [1: 1], strength: 0.4)
+        #expect(ImageEvidence.FileEvidence.combine(frames, nil) == frames)
+        #expect(ImageEvidence.FileEvidence.combine(nil, frames) == frames)
     }
 }

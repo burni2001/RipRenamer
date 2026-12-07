@@ -168,6 +168,10 @@ private struct EpisodeMatchSection: View {
             ForEach(proposal?.notes ?? [], id: \.self) { note in
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }
+            if let names = group?.creditNames[item.url.path], !names.isEmpty {
+                Text("Credits read in the video: " + names.joined(separator: ", "))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if group != nil {
                 DisclosureGroup("Compare with TheTVDB still") {
                     FrameComparisonView(item: item,

@@ -25,12 +25,25 @@ struct SeriesGroup: Equatable {
     /// 1 when the user picked or confirmed the series earlier.
     var seriesConfidence: Double = 0
     var episodes: [EpisodeInfo] = []
+    /// Evidence per file path from the frames and from the credits read in the video.
     var images: [String: ImageEvidence.FileEvidence] = [:]
+    var credits: [String: ImageEvidence.FileEvidence] = [:]
+    /// Credit names found per file path, shown in the details.
+    var creditNames: [String: [String]] = [:]
+    var tmdb: TMDBSeries?
     var error: String?
     /// Series that already have a folder in the library, shown first in the choice sheet.
     var inLibrary: Set<Int> = []
 
     var selected: SeriesCandidate? { candidates.first { $0.id == selectedID } }
+    /// Credits and frames together, per file path.
+    var evidence: [String: ImageEvidence.FileEvidence] {
+        var result: [String: ImageEvidence.FileEvidence] = [:]
+        for key in Set(images.keys).union(credits.keys) {
+            result[key] = ImageEvidence.FileEvidence.combine(images[key], credits[key])
+        }
+        return result
+    }
     /// Episodes offered in the picker: this season plus specials.
     var pickable: [EpisodeInfo] {
         episodes.filter { $0.season == season || $0.season == 0 }
@@ -239,6 +252,8 @@ final class ScanModel {
         group.selectedID = id
         group.seriesConfidence = 1
         group.images = [:]
+        group.credits = [:]
+        group.creditNames = [:]
         seriesGroups[groupKey] = group
         settings.seriesChoices[group.query.lowercased()] = id
         await loadEpisodes(groupKey: groupKey, settings: settings, database: TVDBClient(apiKey: settings.tvdbKey))
@@ -252,11 +267,10 @@ final class ScanModel {
             group.error = nil
             // TMDB's runtimes are closer to the real files; numbering only matches in aired order.
             if !settings.tmdbKey.isEmpty, settings.episodeOrder == .aired {
-                statusText = "Loading episode lengths from TMDB…"
-                if let runtimes = try? await TMDBClient(key: settings.tmdbKey)
-                    .runtimes(tvdbID: series.id, seasons: [group.season, 0]) {
-                    group.episodes = runtimes.apply(to: group.episodes)
-                }
+                statusText = "Loading episode details from TMDB…"
+                group.tmdb = try? await TMDBClient(key: settings.tmdbKey)
+                    .series(tvdbID: series.id, seasons: [group.season, 0])
+                if let tmdb = group.tmdb { group.episodes = tmdb.applyRuntimes(to: group.episodes) }
                 statusText = nil
             }
         } catch {
@@ -270,37 +284,62 @@ final class ScanModel {
         }
     }
 
-    /// Pulls frames from every file of the group and compares them with TheTVDB's episode stills.
+    /// Looks inside the files: reads the credits and compares frames with the episode stills
+    /// of TheTVDB and TMDB. Credits come first; frames are only compared where the credits weren't clear.
     private func compareStills(groupKey: String, settings: AppSettings) async {
         guard let group = seriesGroups[groupKey],
               let ffmpeg = FrameExtractor.locate(nextTo: FFProbe.locate(override: settings.ffprobePath)) else { return }
         let extractor = FrameExtractor(ffmpeg: ffmpeg)
         let members = episodeItems.filter { ScanModel.groupKey(for: $0) == groupKey }
-
         let candidates = EpisodeAssigner.candidates(season: group.season, episodes: group.episodes)
-        var stills: [Int: URL] = [:]
-        for (index, episode) in candidates.enumerated() {
-            statusText = "Loading TheTVDB stills \(index + 1) of \(candidates.count)…"
-            if let url = await stillCache.still(for: episode) { stills[episode.id] = url }
-        }
-        guard !stills.isEmpty else {
-            statusText = nil
-            return
-        }
+        defer { statusText = nil }
 
         #if canImport(Vision)
+        // 1. Credits: "Written by …", "Directed by …" and the cast, matched with TMDB.
+        let credits = group.tmdb?.credits(for: candidates) ?? [:]
+        var decided = Set<URL>()
+        if !credits.isEmpty {
+            for (index, item) in members.enumerated() {
+                statusText = "Reading credits of file \(index + 1) of \(members.count)…"
+                let frames = await extractor.creditFrames(for: item.url, duration: item.info?.duration ?? 0)
+                let lines = await CreditReader.lines(in: frames)
+                let scores = CreditMatcher.scores(text: lines, credits: credits)
+                let evidence = CreditMatcher.evidence(scores)
+                seriesGroups[groupKey]?.credits[item.url.path] = evidence
+                seriesGroups[groupKey]?.creditNames[item.url.path] = CreditMatcher.foundNames(text: lines, credits: credits)
+                if (evidence?.strength ?? 0) >= 0.6 { decided.insert(item.url) }
+                assignEpisodes(groupKey: groupKey)
+            }
+        }
+
+        // 2. Frames against stills, for the files the credits didn't settle.
+        let open = members.filter { !decided.contains($0.url) }
+        guard !open.isEmpty else { return }
+        var stills: [Int: [URL]] = [:]
+        for (index, episode) in candidates.enumerated() {
+            statusText = "Loading episode stills \(index + 1) of \(candidates.count)…"
+            if let url = await stillCache.still(for: episode) { stills[episode.id, default: []].append(url) }
+            if !settings.tmdbKey.isEmpty, let tvID = group.tmdb?.tvID, let tmdb = group.tmdb?.episode(for: episode),
+               let remotes = try? await TMDBClient(key: settings.tmdbKey).stills(tvID: tvID, season: tmdb.season, number: tmdb.number) {
+                for (offset, remote) in remotes.enumerated() {
+                    if let url = await stillCache.image(remote, name: "tmdb-\(tvID)-\(tmdb.season)-\(tmdb.number)-\(offset)") {
+                        stills[episode.id, default: []].append(url)
+                    }
+                }
+            }
+        }
+        guard !stills.isEmpty else { return }
         var distances: [String: [Int: Double]] = [:]
-        for (index, item) in members.enumerated() {
-            statusText = "Reading key frames of file \(index + 1) of \(members.count)…"
+        for (index, item) in open.enumerated() {
+            statusText = "Reading key frames of file \(index + 1) of \(open.count)…"
             let keyframes = await extractor.keyframes(for: item.url, duration: item.info?.duration ?? 0)
-            statusText = "Comparing file \(index + 1) of \(members.count) with TheTVDB stills…"
+            statusText = "Comparing file \(index + 1) of \(open.count) with episode stills…"
             let matches = await VisualMatcher.bestMatches(frames: keyframes, stills: stills)
             bestFrames[item.url] = matches
             distances[item.url.path] = matches.mapValues(\.distance)
         }
         seriesGroups[groupKey]?.images = ImageEvidence.evaluate(distances)
         #endif
-        statusText = nil
         assignEpisodes(groupKey: groupKey)
     }
 
@@ -312,7 +351,7 @@ final class ScanModel {
                         duration: $0.info?.duration ?? 0)
         }
         let result = EpisodeAssigner.assign(files: files, season: group.season, episodes: group.episodes,
-                                            images: group.images)
+                                            images: group.evidence)
         for item in members {
             let assignment = result[item.url.path]
             let confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)

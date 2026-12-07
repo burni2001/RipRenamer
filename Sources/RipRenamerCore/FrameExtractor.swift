@@ -27,22 +27,44 @@ public struct FrameExtractor: Sendable {
     /// two and a half ("previously" recaps and "next time" trailers show other episodes).
     /// Only key frames are decoded, so this is fast. Cached per file; 320 px wide, correct aspect for anamorphic DVDs.
     public func keyframes(for file: URL, duration: TimeInterval, spacing: Double = 2) async -> [URL] {
-        let folder = cacheFolder.appendingPathComponent(FrameExtractor.cacheKey(for: file) + "-k", isDirectory: true)
+        let (start, length) = FrameExtractor.window(duration: duration)
+        return await extract(file, start: start, length: length, spacing: spacing, width: 320, suffix: "k")
+    }
+
+    /// Frames for reading the credits: the opening minutes ("Written by", "Directed by") and the end
+    /// credits (cast). Larger, so the text can be read.
+    public func creditFrames(for file: URL, duration: TimeInterval) async -> [URL] {
+        var frames = await extract(file, start: 0, length: min(duration, FrameExtractor.openingCredits),
+                                   spacing: 1, width: 1280, suffix: "c1")
+        if duration > FrameExtractor.openingCredits + FrameExtractor.endCredits {
+            frames += await extract(file, start: duration - FrameExtractor.endCredits, length: nil,
+                                    spacing: 1, width: 1280, suffix: "c2")
+        }
+        return frames
+    }
+
+    /// Seconds searched for opening and end credits.
+    public static let openingCredits: TimeInterval = 7 * 60
+    public static let endCredits: TimeInterval = 3 * 60
+
+    func extract(_ file: URL, start: TimeInterval, length: TimeInterval?, spacing: Double, width: Int,
+                 suffix: String) async -> [URL] {
+        let folder = cacheFolder.appendingPathComponent(FrameExtractor.cacheKey(for: file) + "-" + suffix,
+                                                        isDirectory: true)
         let done = folder.appendingPathComponent(".done")
         let fileManager = FileManager.default
         if !fileManager.fileExists(atPath: done.path) {
             try? fileManager.removeItem(at: folder)
             try? fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-            let (start, length) = FrameExtractor.window(duration: duration)
             var args = ["-v", "error", "-y", "-skip_frame", "nokey"]
             if start > 0 { args += ["-ss", String(format: "%.2f", start)] }
             args += ["-i", file.path]
-            if let length { args += ["-t", String(format: "%.2f", length)] }
+            if let length, length > 0 { args += ["-t", String(format: "%.2f", length)] }
             args += ["-an", "-sn",
                      "-vf", "select='isnan(prev_selected_t)+gte(t-prev_selected_t,\(spacing))',"
-                         + "scale=trunc(ih*dar/2)*2:ih,setsar=1,scale=320:-2",
-                     "-fps_mode", "vfr", "-q:v", "5",
-                     folder.appendingPathComponent("k%05d.jpg").path]
+                         + "scale=trunc(ih*dar/2)*2:ih,setsar=1,scale='min(\(width),iw)':-2",
+                     "-fps_mode", "vfr", "-q:v", "4",
+                     folder.appendingPathComponent("f%05d.jpg").path]
             if (try? await ProcessRunner.run(ffmpeg, arguments: args)) != nil {
                 fileManager.createFile(atPath: done.path, contents: Data())
             }
@@ -88,9 +110,17 @@ public struct StillCache: Sendable {
 
     /// The local copy of the episode still, downloading it if needed. Nil when TheTVDB has none.
     public func still(for episode: EpisodeInfo) async -> URL? {
-        let local = localURL(for: episode)
-        if FileManager.default.fileExists(atPath: local.path) { return local }
         guard let remote = episode.imageURL else { return nil }
+        return await download(remote, to: localURL(for: episode))
+    }
+
+    /// Any other reference image (e.g. TMDB stills), cached under `name`.
+    public func image(_ remote: URL, name: String) async -> URL? {
+        await download(remote, to: folder.appendingPathComponent(name + ".jpg"))
+    }
+
+    func download(_ remote: URL, to local: URL) async -> URL? {
+        if FileManager.default.fileExists(atPath: local.path) { return local }
         do {
             let (data, response) = try await session.data(from: remote)
             guard (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { return nil }

@@ -49,7 +49,7 @@ struct SettingsView: View {
                             Text(order.title).tag(order)
                         }
                     }
-                    Toggle("Compare frames with TheTVDB episode stills", isOn: $settings.compareStills)
+                    Toggle("Read credits and compare frames with episode stills", isOn: $settings.compareStills)
                     if !settings.seriesChoices.isEmpty {
                         LabeledContent("Remembered series", value: "\(settings.seriesChoices.count)")
                         Button("Forget Series Choices") { settings.seriesChoices = [:] }

@@ -4,11 +4,11 @@ import Vision
 
 /// Compares video frames with episode stills using the image feature prints of the Vision framework.
 public enum VisualMatcher {
-    /// For each episode still: the frame of the file that looks most like it, and how close it is
+    /// For each episode (one or more stills): the frame of the file that looks most like it, and how close it is
     /// (feature-print distance, smaller is more similar). Frames are compared on all cores.
-    public static func bestMatches(frames: [URL], stills: [Int: URL]) async -> [Int: FrameMatch] {
+    public static func bestMatches(frames: [URL], stills: [Int: [URL]]) async -> [Int: FrameMatch] {
         await Task.detached(priority: .userInitiated) {
-            let stillPrints = stills.compactMapValues { featurePrint($0) }
+            let stillPrints = stills.flatMap { id, urls in urls.compactMap { featurePrint($0) }.map { (id, $0) } }
             guard !stillPrints.isEmpty, !frames.isEmpty else { return [:] }
             let box = Box()
             DispatchQueue.concurrentPerform(iterations: frames.count) { index in
@@ -16,7 +16,9 @@ public enum VisualMatcher {
                 var local: [Int: Double] = [:]
                 for (episodeID, still) in stillPrints {
                     var distance: Float = 0
-                    if (try? framePrint.computeDistance(&distance, to: still)) != nil { local[episodeID] = Double(distance) }
+                    if (try? framePrint.computeDistance(&distance, to: still)) != nil {
+                        local[episodeID] = min(local[episodeID] ?? .infinity, Double(distance))
+                    }
                 }
                 box.lock.lock()
                 for (episodeID, distance) in local where distance < (box.best[episodeID]?.distance ?? .infinity) {
@@ -64,10 +66,26 @@ public enum ImageEvidence {
         public var similarity: [Int: Double]
         /// 0...1: gap between the best and second-best still, relative to the spread. High = clear winner.
         public var strength: Double
+
+        public init(similarity: [Int: Double], strength: Double) {
+            self.similarity = similarity
+            self.strength = strength
+        }
     }
 
+    /// A still that looks similar to every file (a dark or generic picture) says nothing about any of them.
+    /// With three or more files, each still's average distance is subtracted before comparing.
     public static func evaluate(_ distances: [String: [Int: Double]]) -> [String: FileEvidence] {
-        distances.compactMapValues { row in
+        var means: [Int: Double] = [:]
+        if distances.count >= 3 {
+            var sums: [Int: (total: Double, count: Int)] = [:]
+            for row in distances.values {
+                for (id, distance) in row { sums[id, default: (0, 0)].total += distance; sums[id, default: (0, 0)].count += 1 }
+            }
+            means = sums.mapValues { $0.total / Double($0.count) }
+        }
+        return distances.compactMapValues { row in
+            let row = row.reduce(into: [Int: Double]()) { $0[$1.key] = $1.value - (means[$1.key] ?? 0) }
             guard row.count >= 2, let low = row.values.min(), let high = row.values.max(), high > low else { return nil }
             let similarity = row.mapValues { (high - $0) / (high - low) }
             let sorted = row.values.sorted()

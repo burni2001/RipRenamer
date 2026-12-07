@@ -1,47 +1,92 @@
 import Foundation
 
-/// Episode lengths from TMDB. They are usually closer to the real files than TheTVDB's rounded runtimes.
-public protocol EpisodeRuntimeSource: Sendable {
-    /// Runtimes in minutes for the series with this TheTVDB ID, keyed by "season-number" and by air date.
-    func runtimes(tvdbID: Int, seasons: [Int]) async throws -> TMDBRuntimes
+/// What TMDB knows about one episode: its length (usually closer to the real file than TheTVDB's),
+/// the people in its credits, and its stills.
+public struct TMDBEpisode: Sendable, Equatable {
+    public var season: Int
+    public var number: Int
+    public var runtime: Int?
+    public var airDate: String?
+    public var writers: [String]
+    public var directors: [String]
+    public var guests: [String]
+    public var stills: [URL]
+
+    public init(season: Int, number: Int, runtime: Int? = nil, airDate: String? = nil, writers: [String] = [],
+                directors: [String] = [], guests: [String] = [], stills: [URL] = []) {
+        self.season = season
+        self.number = number
+        self.runtime = runtime
+        self.airDate = airDate
+        self.writers = writers
+        self.directors = directors
+        self.guests = guests
+        self.stills = stills
+    }
 }
 
-public struct TMDBRuntimes: Sendable, Equatable {
-    public var byEpisode: [String: Int]
-    public var byAirDate: [String: Int]
+/// TMDB's episodes of one series, looked up by its TheTVDB ID.
+public struct TMDBSeries: Sendable, Equatable {
+    public var tvID: Int?
+    public var episodes: [TMDBEpisode]
 
-    public init(byEpisode: [String: Int] = [:], byAirDate: [String: Int] = [:]) {
-        self.byEpisode = byEpisode
-        self.byAirDate = byAirDate
+    public init(tvID: Int? = nil, episodes: [TMDBEpisode] = []) {
+        self.tvID = tvID
+        self.episodes = episodes
     }
 
-    /// Replaces TheTVDB runtimes where TMDB knows the episode. Regular episodes are matched by
-    /// season and number; specials by air date, because TMDB numbers its specials differently.
-    public func apply(to episodes: [EpisodeInfo]) -> [EpisodeInfo] {
-        episodes.map { episode in
-            var episode = episode
-            let runtime: Int?
-            if episode.season == 0 {
-                runtime = episode.aired.flatMap { byAirDate[String($0.prefix(10))] }
-            } else {
-                runtime = byEpisode["\(episode.season)-\(episode.number)"]
-            }
-            if let runtime, runtime > 0 { episode.runtime = runtime }
-            return episode
+    /// The TMDB episode for a TheTVDB episode. Regular episodes by season and number (aired order);
+    /// specials by air date, because TMDB numbers its specials differently.
+    public func episode(for episode: EpisodeInfo) -> TMDBEpisode? {
+        if episode.season == 0 {
+            guard let aired = episode.aired?.prefix(10), aired.count == 10 else { return nil }
+            return episodes.first { $0.season == 0 && $0.airDate?.prefix(10) == aired }
+        }
+        return episodes.first { $0.season == episode.season && $0.number == episode.number }
+    }
+
+    /// Replaces TheTVDB runtimes where TMDB knows the episode.
+    public func applyRuntimes(to list: [EpisodeInfo]) -> [EpisodeInfo] {
+        list.map { info in
+            var info = info
+            if let runtime = episode(for: info)?.runtime, runtime > 0 { info.runtime = runtime }
+            return info
         }
     }
-}
 
-extension TMDBClient: EpisodeRuntimeSource {
-    public func runtimes(tvdbID: Int, seasons: [Int]) async throws -> TMDBRuntimes {
-        let found: FindResult = try await get("find/\(tvdbID)", query: [URLQueryItem(name: "external_source", value: "tvdb_id")])
-        guard let tvID = found.tv_results.first?.id else { return TMDBRuntimes() }
-        var result = TMDBRuntimes()
-        for season in Set(seasons).sorted() {
-            guard let details: SeasonDetails = try? await get("tv/\(tvID)/season/\(season)", query: []) else { continue }
-            result.merge(details)
+    /// Credits per TheTVDB episode ID, for reading them in the video.
+    public func credits(for list: [EpisodeInfo]) -> [Int: CreditMatcher.Credits] {
+        var result: [Int: CreditMatcher.Credits] = [:]
+        for info in list {
+            guard let tmdb = episode(for: info) else { continue }
+            result[info.id] = CreditMatcher.Credits(writers: tmdb.writers, directors: tmdb.directors, guests: tmdb.guests)
         }
         return result
+    }
+}
+
+public protocol EpisodeDetailsSource: Sendable {
+    func series(tvdbID: Int, seasons: [Int]) async throws -> TMDBSeries
+    func stills(tvID: Int, season: Int, number: Int) async throws -> [URL]
+}
+
+extension TMDBClient: EpisodeDetailsSource {
+    public static let imageBase = URL(string: "https://image.tmdb.org/t/p/w780")!
+
+    public func series(tvdbID: Int, seasons: [Int]) async throws -> TMDBSeries {
+        let found: FindResult = try await get("find/\(tvdbID)", query: [URLQueryItem(name: "external_source", value: "tvdb_id")])
+        guard let tvID = found.tv_results.first?.id else { return TMDBSeries() }
+        var result = TMDBSeries(tvID: tvID)
+        for season in Set(seasons).sorted() {
+            guard let details: SeasonDetails = try? await get("tv/\(tvID)/season/\(season)", query: []) else { continue }
+            result.episodes += details.tmdbEpisodes
+        }
+        return result
+    }
+
+    public func stills(tvID: Int, season: Int, number: Int) async throws -> [URL] {
+        let images: EpisodeImages = try await get("tv/\(tvID)/season/\(season)/episode/\(number)/images", query: [])
+        return images.urls
     }
 
     struct FindResult: Decodable {
@@ -50,24 +95,43 @@ extension TMDBClient: EpisodeRuntimeSource {
     }
 
     struct SeasonDetails: Decodable {
+        struct Person: Decodable {
+            var name: String?
+            var job: String?
+        }
         struct Episode: Decodable {
             var season_number: Int?
             var episode_number: Int?
             var runtime: Int?
             var air_date: String?
+            var crew: [Person]?
+            var guest_stars: [Person]?
         }
         var episodes: [Episode]?
-    }
-}
 
-extension TMDBRuntimes {
-    mutating func merge(_ details: TMDBClient.SeasonDetails) {
-        for episode in details.episodes ?? [] {
-            guard let runtime = episode.runtime, runtime > 0 else { continue }
-            if let season = episode.season_number, let number = episode.episode_number {
-                byEpisode["\(season)-\(number)"] = runtime
+        var tmdbEpisodes: [TMDBEpisode] {
+            (episodes ?? []).compactMap { episode in
+                guard let season = episode.season_number, let number = episode.episode_number else { return nil }
+                let crew = episode.crew ?? []
+                func names(_ jobs: Set<String>) -> [String] {
+                    crew.filter { jobs.contains($0.job ?? "") }.compactMap(\.name)
+                }
+                return TMDBEpisode(season: season, number: number, runtime: episode.runtime,
+                                   airDate: episode.air_date?.nilIfBlank,
+                                   writers: names(["Writer", "Teleplay", "Screenplay", "Story"]),
+                                   directors: names(["Director"]),
+                                   guests: (episode.guest_stars ?? []).compactMap(\.name))
             }
-            if let date = episode.air_date, date.count >= 10 { byAirDate[String(date.prefix(10))] = runtime }
+        }
+    }
+
+    struct EpisodeImages: Decodable {
+        struct Still: Decodable { var file_path: String? }
+        var stills: [Still]?
+
+        /// At most four stills per episode.
+        var urls: [URL] {
+            (stills ?? []).compactMap(\.file_path).prefix(4).map { TMDBClient.imageBase.appendingPathComponent($0) }
         }
     }
 }
