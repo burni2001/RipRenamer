@@ -104,6 +104,8 @@ public enum EpisodeAssigner {
             var row: [Double] = []
             var partRow: [(order: Double, runtime: Double, image: Double?)] = []
             let evidence = images[file.id]
+            // Credits or frames that clearly single out one episode outweigh the disc order.
+            let decisive = (evidence?.strength ?? 0) >= 0.5 && (evidence?.similarity.values.contains { $0 >= 0.99 } ?? false)
             for (index, episode) in candidates.enumerated() {
                 let orderScore: Double
                 if specialsDisc {
@@ -121,7 +123,7 @@ public enum EpisodeAssigner {
                 // Listed runtimes are often off (TheTVDB especially, for specials). Credits or frames that
                 // clearly point to one episode outweigh a length mismatch.
                 if let image, image >= 0.99, (evidence?.strength ?? 0) >= 0.5 { runtime = max(runtime, 0.6) }
-                row.append(combine(order: orderScore, runtime: runtime, image: image, strength: evidence?.strength ?? 0))
+                row.append(combine(order: orderScore, runtime: runtime, image: image, strength: evidence?.strength ?? 0, decisive: decisive))
                 partRow.append((orderScore, runtime, image))
             }
             scores.append(row)
@@ -150,10 +152,20 @@ public enum EpisodeAssigner {
             // but a clear lead over every other episode still makes the match trustworthy.
             let lead = score - runnerUp
             if lead >= 0.12 { confidence = max(confidence, min(0.85, 0.58 + lead)) }
+            // Ties count even when the rival is claimed by another file: the claim itself may be wrong.
+            let rivalAny = scores[fileIndex].enumerated().filter { $0.offset != episodeIndex }.map(\.element).max() ?? 0
             var notes = ["Disc \(file.disc.map(String.init) ?? "?"), title \(file.titleIndex.map(String.init) ?? "?") → \(episode.code)"]
             if score - runnerUp < 0.1 {
                 confidence = min(confidence, 0.6)
                 notes.append("Another episode fits almost as well")
+            }
+            if score - rivalAny < 0.03 {
+                confidence = min(confidence, 0.5)
+                notes.append("Tie with another episode")
+            }
+            if let own = images[file.id], own.strength < 0.3, (part.image ?? 0) < 0.99 {
+                confidence = min(confidence, 0.55)
+                notes.append("Credits and frames don't single out an episode; this rests on disc order and length")
             }
             if let image = part.image, let strength = images[file.id]?.strength {
                 if image >= 0.99 && strength >= 0.3 {
@@ -200,9 +212,9 @@ public enum EpisodeAssigner {
     }
 
     /// Weights: images count only as much as they clearly point to one episode.
-    static func combine(order: Double, runtime: Double, image: Double?, strength: Double) -> Double {
+    static func combine(order: Double, runtime: Double, image: Double?, strength: Double, decisive: Bool = false) -> Double {
         guard let image else { return order * 0.6 + runtime * 0.4 }
-        let imageWeight = 0.6 * strength
+        let imageWeight = decisive ? 0.8 : 0.6 * strength
         let rest = 1 - imageWeight
         return image * imageWeight + order * rest * 0.6 + runtime * rest * 0.4
     }
