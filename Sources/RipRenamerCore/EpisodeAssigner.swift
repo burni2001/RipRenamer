@@ -84,6 +84,7 @@ public enum EpisodeAssigner {
         }
 
         let assignment = Hungarian.maximize(scores)
+        let takenElsewhere = Set(assignment.compactMap { $0 })
         for (fileIndex, file) in ordered.enumerated() {
             guard let episodeIndex = assignment[fileIndex] else {
                 result[file.id] = EpisodeAssignment(episode: nil, confidence: 0,
@@ -92,11 +93,16 @@ public enum EpisodeAssigner {
             }
             let episode = candidates[episodeIndex]
             let score = scores[fileIndex][episodeIndex]
+            // An episode that another file of this batch is assigned to is no rival for this one.
             let runnerUp = scores[fileIndex].enumerated()
-                .filter { $0.offset != episodeIndex }.map(\.element).max() ?? 0
+                .filter { $0.offset != episodeIndex && !takenElsewhere.contains($0.offset) }.map(\.element).max() ?? 0
             let part = parts[fileIndex][episodeIndex]
 
             var confidence = min(1, score)
+            // The score is low when the folder holds only part of a disc (the disc order is then off),
+            // but a clear lead over every other episode still makes the match trustworthy.
+            let lead = score - runnerUp
+            if lead >= 0.2 { confidence = max(confidence, min(0.85, 0.55 + lead)) }
             var notes = ["Disc \(file.disc.map(String.init) ?? "?"), title \(file.titleIndex.map(String.init) ?? "?") → \(episode.code)"]
             if score - runnerUp < 0.1 {
                 confidence = min(confidence, 0.6)

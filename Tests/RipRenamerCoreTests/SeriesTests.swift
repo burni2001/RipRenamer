@@ -115,6 +115,16 @@ private func file(_ disc: Int?, _ index: Int, minutes: Double = 46) -> EpisodeFi
         #expect(result["d1t1"]?.episode?.number == 2)
     }
 
+    @Test func clearLeadGivesConfidenceEvenWhenDiscOrderIsOff() {
+        // Only one title of a disc is in the folder, so disc order says episode 1, but length and credits say 13.
+        var list = episodes(season: 1, count: 13, runtime: 43)
+        list[12].runtime = 48
+        let images = ["d1t0": ImageEvidence.FileEvidence(similarity: [113: 1, 101: 0], strength: 1)]
+        let result = EpisodeAssigner.assign(files: [file(1, 0, minutes: 48)], season: 1, episodes: list, images: images)
+        #expect(result["d1t0"]?.episode?.number == 13)
+        #expect((result["d1t0"]?.confidence ?? 0) >= Classifier.askThreshold)
+    }
+
     @Test func specialsDiscMatchesByLengthAndCredits() {
         let list = [
             EpisodeInfo(id: 1, season: 0, number: 9, name: "The Next Doctor", runtime: 61, aired: "2008-12-25"),
