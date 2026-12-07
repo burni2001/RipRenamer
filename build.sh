@@ -17,6 +17,10 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 codesign --force --deep -s - "$APP"
 echo "Built: $PWD/$APP"
 
+rm -f build/RipRenamer.zip
+ditto -c -k --keepParent "$APP" build/RipRenamer.zip
+echo "Zipped: $PWD/build/RipRenamer.zip"
+
 if [[ "${1:-}" == "install" ]]; then
   mkdir -p ~/Applications
   rm -rf ~/Applications/RipRenamer.app
