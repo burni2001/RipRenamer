@@ -200,6 +200,12 @@ public enum EpisodeAssigner {
                     notes.append("Credits or frames point to a different episode than the disc order does")
                 }
             }
+            // Moderately clear frames that prefer another episode than the one picked by disc order.
+            if let image = part.image, let own = images[file.id], own.strength >= 0.3,
+               parts[fileIndex].contains(where: { ($0.image ?? 0) > image + 0.15 }) {
+                confidence = min(confidence, 0.5)
+                notes.append("Frames and credits prefer another episode")
+            }
             if images[file.id] == nil, !images.isEmpty, !specialsDisc {
                 confidence = min(confidence, 0.6)
                 notes.append("No credits or frames matched; this rests on disc order and length")
