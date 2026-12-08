@@ -422,6 +422,20 @@ private struct NewNameCell: View {
 
 private struct StatusBar: View {
     @Environment(ScanModel.self) private var model
+    @State private var confirmCancel = false
+
+    /// "Copying 3 of 12 · 42 % · 1.2 GB of 2.9 GB · 85 MB/s · about 4 min left"
+    private func transferText(_ copy: TransferProgress) -> String {
+        let bytes = ByteCountFormatter()
+        let step = copy.phase == .verifying ? "Verifying" : "Copying"
+        var parts = ["\(step) \(copy.fileIndex) of \(copy.fileCount)",
+                     "\(Int((copy.fraction * 100).rounded())) %",
+                     // Work counts every byte twice (copy, then verify); the text shows the data size.
+                     "\(bytes.string(fromByteCount: copy.bytesDone / 2)) of \(bytes.string(fromByteCount: copy.bytesTotal / 2))"]
+        if let speed = model.transferSpeed { parts.append("\(bytes.string(fromByteCount: Int64(speed)))/s") }
+        parts.append(model.transferRemaining.map(ThroughputMeter.describe) ?? "estimating…")
+        return parts.joined(separator: " · ")
+    }
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
@@ -429,9 +443,16 @@ private struct StatusBar: View {
             if let copy = model.transferProgress {
                 ProgressView(value: copy.fraction)
                     .frame(width: 160)
-                let f = ByteCountFormatter()
-                Text("Copying \(copy.file) – \(f.string(fromByteCount: copy.bytesDone)) of \(f.string(fromByteCount: copy.bytesTotal))")
-                    .lineLimit(1).truncationMode(.middle)
+                Text(transferText(copy))
+                    .lineLimit(1).truncationMode(.middle).monospacedDigit()
+                Button("Cancel") { confirmCancel = true }
+                    .buttonStyle(.link)
+                    .confirmationDialog("Cancel this run?", isPresented: $confirmCancel) {
+                        Button("Cancel Run", role: .destructive) { model.cancelTransfer() }
+                        Button("Keep Going", role: .cancel) {}
+                    } message: {
+                        Text("The file being copied is removed. Files that are already done stay and Undo can bring them back.")
+                    }
             } else if model.isApplying {
                 ProgressView().controlSize(.small)
                 Text("Moving files…")

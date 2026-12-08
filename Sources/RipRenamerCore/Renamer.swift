@@ -16,10 +16,66 @@ public struct RenameOperation: Codable, Sendable, Equatable, Identifiable {
 
 /// Copy progress for moves between volumes.
 public struct TransferProgress: Sendable, Equatable {
+    public enum Phase: Sendable, Equatable { case copying, verifying }
+
+    /// Work done and total in bytes. Copying a file counts once, verifying its copy (SHA-256) counts once more.
     public var bytesDone: Int64
     public var bytesTotal: Int64
     public var file: String
+    public var phase: Phase = .copying
+    /// 1-based position of the file being copied among all files that need copying.
+    public var fileIndex: Int = 0
+    public var fileCount: Int = 0
     public var fraction: Double { bytesTotal > 0 ? Double(bytesDone) / Double(bytesTotal) : 0 }
+}
+
+/// Lets the user stop a run. Checked between chunks while copying.
+public final class CancelToken: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    public init() {}
+    public func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+    public var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+}
+
+/// Throughput over a sliding window and the time left. Times are passed in, so it can be tested.
+public struct ThroughputMeter: Sendable {
+    public var window: TimeInterval
+    private var samples: [(time: TimeInterval, bytes: Int64)] = []
+    private var firstTime: TimeInterval?
+
+    public init(window: TimeInterval = 10) { self.window = window }
+
+    public mutating func add(bytesDone: Int64, at time: TimeInterval) {
+        if firstTime == nil { firstTime = time }
+        samples.append((time, bytesDone))
+        samples.removeAll { time - $0.time > window }
+    }
+
+    /// Seconds since the first sample.
+    public func measured(at time: TimeInterval) -> TimeInterval { firstTime.map { time - $0 } ?? 0 }
+
+    /// Bytes per second over the window; nil with fewer than two samples or no elapsed time.
+    public var bytesPerSecond: Double? {
+        guard let first = samples.first, let last = samples.last, last.time > first.time else { return nil }
+        return Double(last.bytes - first.bytes) / (last.time - first.time)
+    }
+
+    /// Seconds left. nil until `minimumMeasured` seconds have passed or while the speed is zero.
+    public func remaining(bytesDone: Int64, bytesTotal: Int64, at time: TimeInterval,
+                          minimumMeasured: TimeInterval = 3) -> TimeInterval? {
+        guard measured(at: time) >= minimumMeasured, let speed = bytesPerSecond, speed > 0 else { return nil }
+        return Double(max(bytesTotal - bytesDone, 0)) / speed
+    }
+
+    /// "about 4 min left", "about 45 s left", "about 1 h 5 min left"; rounded.
+    public static func describe(_ seconds: TimeInterval) -> String {
+        let total = Int(seconds.rounded())
+        if total < 60 { return "about \(max(total, 1)) s left" }
+        if total < 3600 { return "about \(Int((Double(total) / 60).rounded())) min left" }
+        let minutes = Int((Double(total) / 60).rounded())
+        return "about \(minutes / 60) h \(minutes % 60) min left"
+    }
 }
 
 /// What one "Apply" did, written to disk so it can be undone later.
@@ -68,6 +124,8 @@ public enum RenameProblem: Equatable, Sendable, CustomStringConvertible {
 public enum RenameError: Error, LocalizedError {
     case problems([RenameProblem])
     case failed(operation: RenameOperation, underlying: String, journal: RenameJournal)
+    case cancelled(journal: RenameJournal)
+    case undoCancelled
 
     public var errorDescription: String? {
         switch self {
@@ -76,6 +134,10 @@ public enum RenameError: Error, LocalizedError {
         case let .failed(operation, underlying, journal):
             return "Stopped at \(operation.source.lastPathComponent): \(underlying). "
                 + "\(journal.done.count) earlier moves are logged and can be undone."
+        case let .cancelled(journal):
+            return "Cancelled. \(journal.done.count) files were already moved; Undo brings them back."
+        case .undoCancelled:
+            return "Cancelled. Some files are already back in their old places; run Undo again to restore the rest."
         }
     }
 }
@@ -178,13 +240,13 @@ public struct Renamer: Sendable {
     /// Moves every file. Stops at the first error; what was done stays logged for undo.
     @discardableResult
     public func apply(_ operations: [RenameOperation], fileManager: FileManager = .default,
+                      cancel: CancelToken? = nil,
                       progress: (@Sendable (TransferProgress) -> Void)? = nil) throws -> RenameJournal {
         let problems = Renamer.validate(operations, fileManager: fileManager)
         guard problems.isEmpty else { throw RenameError.problems(problems) }
 
         var journal = RenameJournal()
-        var tracker = ProgressTracker(total: Renamer.bytesToCopy(operations, fileManager: fileManager).values.reduce(0, +),
-                                      report: progress)
+        var tracker = Renamer.makeTracker(operations, fileManager: fileManager, cancel: cancel, report: progress)
         for operation in operations where operation.source.standardizedFileURL != operation.destination.standardizedFileURL {
             do {
                 let folder = operation.destination.deletingLastPathComponent()
@@ -193,6 +255,9 @@ public struct Renamer: Sendable {
                                      fileManager: fileManager, tracker: &tracker)
                 journal.done.append(operation)
                 try save(journal)
+            } catch is CancelledTransfer {
+                try? save(journal)
+                throw RenameError.cancelled(journal: journal)
             } catch {
                 try? save(journal)
                 throw RenameError.failed(operation: operation, underlying: error.localizedDescription, journal: journal)
@@ -205,19 +270,23 @@ public struct Renamer: Sendable {
     /// Moves everything back, newest first, and removes folders the run created if they are empty.
     @discardableResult
     public func undo(_ journal: RenameJournal, fileManager: FileManager = .default,
+                     cancel: CancelToken? = nil,
                      progress: (@Sendable (TransferProgress) -> Void)? = nil) throws -> RenameJournal {
         var journal = journal
         let back = journal.done.map { RenameOperation(source: $0.destination, destination: $0.source) }
-        var tracker = ProgressTracker(total: Renamer.bytesToCopy(back, fileManager: fileManager).values.reduce(0, +),
-                                      report: progress)
+        var tracker = Renamer.makeTracker(back, fileManager: fileManager, cancel: cancel, report: progress)
         for operation in journal.done.reversed() {
             guard fileManager.fileExists(atPath: operation.destination.path) else { continue }
             guard !fileManager.fileExists(atPath: operation.source.path) else {
                 throw RenameError.problems([.destinationExists(operation.source)])
             }
             try createFolder(operation.source.deletingLastPathComponent(), fileManager: fileManager)
-            try Renamer.transfer(from: operation.destination, to: operation.source,
-                                 fileManager: fileManager, tracker: &tracker)
+            do {
+                try Renamer.transfer(from: operation.destination, to: operation.source,
+                                     fileManager: fileManager, tracker: &tracker)
+            } catch is CancelledTransfer {
+                throw RenameError.undoCancelled
+            }
         }
         for folder in journal.createdFolders.reversed() {
             let contents = (try? fileManager.contentsOfDirectory(atPath: folder.path)) ?? ["?"]
@@ -248,15 +317,52 @@ public struct Renamer: Sendable {
 
     // MARK: Transfer
 
+    /// Thrown inside a transfer when the user cancelled; the partial file is already removed.
+    struct CancelledTransfer: Error {}
+
     struct ProgressTracker {
         var total: Int64
         var done: Int64 = 0
         var report: (@Sendable (TransferProgress) -> Void)?
-        init(total: Int64, report: (@Sendable (TransferProgress) -> Void)?) { self.total = total; self.report = report }
-        mutating func add(_ bytes: Int64, file: String) {
-            done += bytes
-            report?(TransferProgress(bytesDone: min(done, total), bytesTotal: total, file: file))
+        var cancel: CancelToken?
+        var phase: TransferProgress.Phase = .copying
+        var fileIndex = 0
+        var fileCount = 0
+        var file = ""
+        private var lastReport = Date.distantPast
+        /// Callbacks come at most this often (seconds), except for phase changes and the end.
+        static let interval: TimeInterval = 0.25
+
+        init(total: Int64, report: (@Sendable (TransferProgress) -> Void)?, cancel: CancelToken? = nil,
+             fileCount: Int = 0) {
+            self.total = total
+            self.report = report
+            self.cancel = cancel
+            self.fileCount = fileCount
         }
+
+        mutating func add(_ bytes: Int64, file: String) throws {
+            if cancel?.isCancelled == true { throw CancelledTransfer() }
+            done += bytes
+            self.file = file
+            emit(force: done >= total)
+        }
+
+        mutating func emit(force: Bool) {
+            let now = Date()
+            guard force || now.timeIntervalSince(lastReport) >= Self.interval else { return }
+            lastReport = now
+            report?(TransferProgress(bytesDone: min(done, total), bytesTotal: total, file: file,
+                                     phase: phase, fileIndex: fileIndex, fileCount: fileCount))
+        }
+    }
+
+    /// Total work is every copied byte twice: once to copy, once to read the copy back for the checksum.
+    static func makeTracker(_ operations: [RenameOperation], fileManager: FileManager, cancel: CancelToken?,
+                            report: (@Sendable (TransferProgress) -> Void)?) -> ProgressTracker {
+        let crossing = operations.filter { crossesVolumes($0, fileManager: fileManager) }
+        let bytes = crossing.reduce(Int64(0)) { $0 + fileSize($1.source) }
+        return ProgressTracker(total: bytes * 2, report: report, cancel: cancel, fileCount: crossing.count)
     }
 
     /// Same volume: a plain move. Other volume: copy to "<name>.partial", compare size and SHA-256,
@@ -274,10 +380,14 @@ public struct Renamer: Sendable {
         try? fileManager.removeItem(at: partial)
         do {
             let name = source.lastPathComponent
+            tracker.fileIndex += 1
+            tracker.phase = .copying
             let sourceHash = try copyHashing(from: source, to: partial, name: name, tracker: &tracker)
             let size = fileSize(source)
             guard fileSize(partial) == size else { throw CocoaError(.fileWriteUnknown) }
-            guard try hash(of: partial) == sourceHash else {
+            tracker.phase = .verifying
+            tracker.emit(force: true)
+            guard try hash(of: partial, name: name, tracker: &tracker) == sourceHash else {
                 throw NSError(domain: "RipRenamer", code: 1,
                               userInfo: [NSLocalizedDescriptionKey: "Checksum mismatch after copying \(name)."])
             }
@@ -303,17 +413,20 @@ public struct Renamer: Sendable {
         while let data = try input.read(upToCount: chunk), !data.isEmpty {
             hasher.update(data: data)
             try output.write(contentsOf: data)
-            tracker.add(Int64(data.count), file: name)
+            try tracker.add(Int64(data.count), file: name)
         }
         try output.synchronize()
         return hasher.finalize()
     }
 
-    private static func hash(of url: URL) throws -> SHA256.Digest {
+    private static func hash(of url: URL, name: String, tracker: inout ProgressTracker) throws -> SHA256.Digest {
         let input = try FileHandle(forReadingFrom: url)
         defer { try? input.close() }
         var hasher = SHA256()
-        while let data = try input.read(upToCount: chunk), !data.isEmpty { hasher.update(data: data) }
+        while let data = try input.read(upToCount: chunk), !data.isEmpty {
+            hasher.update(data: data)
+            try tracker.add(Int64(data.count), file: name)
+        }
         return hasher.finalize()
     }
 

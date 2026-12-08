@@ -146,11 +146,11 @@ import Foundation
         let file = src.appendingPathComponent("big.mkv")
         try touch(file, String(repeating: "abc", count: 100_000))
         let target = dst.appendingPathComponent("big.mkv")
-        var tracker = Renamer.ProgressTracker(total: Renamer.fileSize(file), report: nil)
+        var tracker = Renamer.ProgressTracker(total: Renamer.fileSize(file) * 2, report: nil)
         try Renamer.transfer(from: file, to: target, fileManager: .default, forceCopy: true, tracker: &tracker)
         #expect(Renamer.fileSize(target) == 300_000)
         #expect(!FileManager.default.fileExists(atPath: file.path))
         #expect(!FileManager.default.fileExists(atPath: target.path + ".partial"))
-        #expect(tracker.done == 300_000)
+        #expect(tracker.done == 600_000)   // copied once, read back once for the checksum
     }
 }

@@ -133,7 +133,31 @@ final class ScanModel {
     var lastScannedFolder: String?
     var canUndo = false
     /// Set while Apply or Undo copies files between volumes.
-    var transferProgress: TransferProgress?
+    var transferProgress: TransferProgress? {
+        didSet { updateMeter() }
+    }
+    /// Speed and time left for the running copy.
+    private(set) var transferSpeed: Double?
+    private(set) var transferRemaining: TimeInterval?
+    private var meter = ThroughputMeter()
+    private var meterStart = Date()
+    /// Set while a move or undo runs; "Cancel" in the status bar stops it.
+    private(set) var cancelToken: CancelToken?
+
+    private func updateMeter() {
+        guard let progress = transferProgress else {
+            meter = ThroughputMeter()
+            transferSpeed = nil
+            transferRemaining = nil
+            return
+        }
+        let now = Date().timeIntervalSince(meterStart)
+        meter.add(bytesDone: progress.bytesDone, at: now)
+        transferSpeed = meter.bytesPerSecond
+        transferRemaining = meter.remaining(bytesDone: progress.bytesDone, bytesTotal: progress.bytesTotal, at: now)
+    }
+
+    func cancelTransfer() { cancelToken?.cancel() }
     var isApplying = false
     /// Read for library placement; set by the main view.
     @ObservationIgnored var settingsRef: AppSettings?
@@ -949,16 +973,21 @@ final class ScanModel {
         let operations = plannedOperations
         guard !operations.isEmpty, !isApplying else { return }
         isApplying = true
+        let token = CancelToken()
+        cancelToken = token
+        meter = ThroughputMeter()
+        meterStart = Date()
         let renamer = self.renamer
         let report: @Sendable (TransferProgress) -> Void = { [self] progress in
             Task { @MainActor in self.transferProgress = progress }
         }
         let result: Result<RenameJournal, Error> = await Task.detached {
             do {
-                return .success(try renamer.apply(operations, progress: report))
+                return .success(try renamer.apply(operations, cancel: token, progress: report))
             } catch { return .failure(error) }
         }.value
         transferProgress = nil
+        cancelToken = nil
         isApplying = false
         switch result {
         case let .success(journal):
@@ -974,16 +1003,21 @@ final class ScanModel {
     func undoLast(settings: AppSettings) async {
         guard let journal = renamer.lastUndoable(), !isApplying else { return }
         isApplying = true
+        let token = CancelToken()
+        cancelToken = token
+        meter = ThroughputMeter()
+        meterStart = Date()
         let renamer = self.renamer
         let report: @Sendable (TransferProgress) -> Void = { [self] progress in
             Task { @MainActor in self.transferProgress = progress }
         }
         let result: Result<RenameJournal, Error> = await Task.detached {
             do {
-                return .success(try renamer.undo(journal, progress: report))
+                return .success(try renamer.undo(journal, cancel: token, progress: report))
             } catch { return .failure(error) }
         }.value
         transferProgress = nil
+        cancelToken = nil
         isApplying = false
         switch result {
         case .success: infoMessage = "Restored \(journal.done.count) files to their old places and names."
