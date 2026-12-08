@@ -27,7 +27,7 @@ enum Updater {
             let release = try await UpdateChecker.fetchLatest()
             settings.lastUpdateCheck = Date()
             guard let update = UpdateChecker.newer(than: currentVersion, release: release) else {
-                if manual { info("You're up to date", "Rip Renamer \(currentVersion) is the latest version.") }
+                if manual { info("You're up to date", "RipRenamer \(currentVersion) is the latest version.") }
                 return
             }
             if confirm(update) { await install(update) }
@@ -61,7 +61,7 @@ enum Updater {
     private static func install(_ release: ReleaseInfo) async {
         let target = Bundle.main.bundleURL
         guard target.pathExtension == "app" else {
-            info("Can't update this copy", "Rip Renamer isn't running from an app bundle. Install the release manually.")
+            info("Can't update this copy", "RipRenamer isn't running from an app bundle. Install the release manually.")
             return
         }
         do {

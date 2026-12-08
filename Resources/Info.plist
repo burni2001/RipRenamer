@@ -15,9 +15,9 @@
     <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>CFBundleName</key>
-    <string>Rip Renamer</string>
+    <string>RipRenamer</string>
     <key>CFBundleDisplayName</key>
-    <string>Rip Renamer</string>
+    <string>RipRenamer</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

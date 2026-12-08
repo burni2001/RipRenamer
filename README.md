@@ -1,4 +1,4 @@
-# Rip Renamer
+# RipRenamer
 
 macOS app that reads MakeMKV rips of your own DVDs and Blu-rays, recognizes movies and TV episodes, and (from phase 2 on) renames them with scene-style names for a Jellyfin library.
 

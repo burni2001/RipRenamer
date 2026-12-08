@@ -13,7 +13,7 @@ struct RipRenamerApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Rip Renamer") {
+        WindowGroup("RipRenamer") {
             ContentView()
                 .environment(settings)
                 .environment(model)
@@ -23,7 +23,7 @@ struct RipRenamerApp: App {
         }
         .commands {
             CommandGroup(replacing: .appInfo) {
-                Button("About Rip Renamer") { showAbout() }
+                Button("About RipRenamer") { showAbout() }
                 Button("Check for Updates…") { Task { await Updater.check(settings: settings, manual: true) } }
             }
             CommandGroup(after: .pasteboard) {
