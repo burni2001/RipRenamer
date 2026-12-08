@@ -22,7 +22,6 @@ struct ContentView: View {
                 Banner(text: message, style: .info) { model.infoMessage = nil }
             }
             table
-                .padding(.trailing, showInspector ? 340 + 24 : 0)
                 .overlay(alignment: .trailing) {
                 if showInspector {
                     DetailView(item: model.items.first { $0.id == selection })
@@ -31,7 +30,8 @@ struct ContentView: View {
                         .frame(width: 340)
                         .frame(maxHeight: .infinity)
                         .modifier(GlassPanel())
-                        .padding(12)
+                        .padding(.top, 40)
+                        .padding([.trailing, .bottom], 12)
                         .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
@@ -151,6 +151,11 @@ struct ContentView: View {
                 .customizationID("test")
                 .defaultVisibility(.hidden)
             }
+            // Empty last column: scrolling right brings every real column out from under the glass panel.
+            TableColumn("") { (_: ScanItem) in Color.clear }
+                .width(showInspector ? 340 + 24 : 0)
+                .customizationID("inspector-spacer")
+                .disabledCustomizationBehavior(.all)
         }
         .onAppear {
             model.settingsRef = settings
