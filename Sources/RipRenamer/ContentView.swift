@@ -10,6 +10,8 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Column order, visibility and widths as JSON, readable with `defaults read`.
     @AppStorage("tableColumnLayout") private var columnLayoutJSON = ""
+    @AppStorage("tableSort") private var sortJSON = ""
+    @State private var sortOrder = [ColumnComparator(column: .file)]
     @State private var columnCustomization = TableColumnCustomization<ScanItem>()
     @State private var confirmApply = false
 
@@ -79,29 +81,37 @@ struct ContentView: View {
         return lines.joined(separator: "\n\n") + more + "\n\n" + model.applySummary()
     }
 
+    /// The rows in display order. model.items, selection and checkmarks stay untouched.
+    private var sortedItems: [ScanItem] {
+        let sort = sortOrder.first.map { TableSort(column: $0.column, ascending: $0.order == .forward) } ?? .standard
+        return TableSorting.sorted(model.items, ascending: sort.ascending,
+                                   key: { model.sortKey(for: $0, column: sort.column) },
+                                   fileName: { $0.url.lastPathComponent })
+    }
+
     private var table: some View {
-        Table(model.items, selection: $selection, columnCustomization: $columnCustomization) {
+        Table(sortedItems, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columnCustomization) {
             // Default order, widths and visibility follow Bernhard's layout of 2026-12-08.
             Group {
-            TableColumn("Type") { (item: ScanItem) in TypeBadge(model: model, item: item) }
+            TableColumn("Type", sortUsing: ColumnComparator(column: .type)) { (item: ScanItem) in TypeBadge(model: model, item: item) }
                 .width(min: 70, ideal: 82)
                 .customizationID("type")
-            TableColumn("File") { (item: ScanItem) in
+            TableColumn("File", sortUsing: ColumnComparator(column: .file)) { (item: ScanItem) in
                 Text(item.url.lastPathComponent).help(item.url.path)
             }
             .width(min: 180, ideal: 235)
             .customizationID("file")
             .disabledCustomizationBehavior(.visibility)
-            TableColumn("Length") { (item: ScanItem) in
+            TableColumn("Length", sortUsing: ColumnComparator(column: .length)) { (item: ScanItem) in
                 Text(item.info.map { Format.duration($0.duration) } ?? "–").monospacedDigit()
             }
             .width(60)
             .customizationID("length")
-            TableColumn("New Name") { (item: ScanItem) in NewNameCell(model: model, item: item) }
+            TableColumn("New Name", sortUsing: ColumnComparator(column: .newName)) { (item: ScanItem) in NewNameCell(model: model, item: item) }
                 .width(min: 200, ideal: 344)
                 .customizationID("newname")
             .disabledCustomizationBehavior(.visibility)
-            TableColumn("Confidence") { (item: ScanItem) in
+            TableColumn("Confidence", sortUsing: ColumnComparator(column: .confidence)) { (item: ScanItem) in
                 if let value = model.confidence(for: item) {
                     Text("\(Int((value * 100).rounded())) %").monospacedDigit()
                         .foregroundStyle(value >= Classifier.askThreshold ? Color.primary : Color.orange)
@@ -113,25 +123,25 @@ struct ContentView: View {
             .customizationID("confidence")
             }
             Group {
-            TableColumn("Video") { (item: ScanItem) in
+            TableColumn("Video", sortUsing: ColumnComparator(column: .video)) { (item: ScanItem) in
                 Text(item.quality.map { [$0.resolution, $0.video].compactMap { $0 }.joined(separator: " ") } ?? "–")
             }
             .width(min: 80, ideal: 92)
             .customizationID("video")
-            TableColumn("Audio") { (item: ScanItem) in Text(item.quality?.audio ?? "–") }
+            TableColumn("Audio", sortUsing: ColumnComparator(column: .audio)) { (item: ScanItem) in Text(item.quality?.audio ?? "–") }
                 .width(min: 80, ideal: 92)
                 .customizationID("audio")
-            TableColumn("Language") { (item: ScanItem) in Text(item.quality?.language ?? "English/other") }
+            TableColumn("Language", sortUsing: ColumnComparator(column: .language)) { (item: ScanItem) in Text(item.quality?.language ?? "English/other") }
                 .width(min: 70, ideal: 86)
                 .customizationID("language")
-            TableColumn("Notes") { (item: ScanItem) in
+            TableColumn("Notes", sortUsing: ColumnComparator(column: .notes)) { (item: ScanItem) in
                 Text(item.error ?? item.classification?.reasons.joined(separator: "; ") ?? "")
                     .foregroundStyle(item.error == nil ? Color.secondary : Color.red)
                     .help(item.error ?? item.classification?.reasons.joined(separator: "\n") ?? "")
             }
             .width(min: 120, ideal: 220)
             .customizationID("notes")
-            TableColumn("Destination") { (item: ScanItem) in
+            TableColumn("Destination", sortUsing: ColumnComparator(column: .destination)) { (item: ScanItem) in
                 if let text = model.destinationText(for: item) {
                     Text(text)
                         .foregroundStyle(model.destinationIsProblem(for: item) ? Color.red : Color.secondary)
@@ -142,7 +152,7 @@ struct ContentView: View {
             }
             .width(min: 140, ideal: 260)
             .customizationID("destination")
-            TableColumn("Disc Label") { (item: ScanItem) in Text(Format.label(item.label)) }
+            TableColumn("Disc Label", sortUsing: ColumnComparator(column: .label)) { (item: ScanItem) in Text(Format.label(item.label)) }
                 .width(min: 140, ideal: 200)
                 .customizationID("label")
                 .defaultVisibility(.hidden)
@@ -159,10 +169,19 @@ struct ContentView: View {
         }
         .onAppear {
             model.settingsRef = settings
+            if let data = sortJSON.data(using: .utf8), let saved = try? JSONDecoder().decode(TableSort.self, from: data) {
+                sortOrder = [ColumnComparator(column: saved.column, order: saved.ascending ? .forward : .reverse)]
+            }
             if let data = columnLayoutJSON.data(using: .utf8),
                let saved = try? JSONDecoder().decode(TableColumnCustomization<ScanItem>.self, from: data) {
                 columnCustomization = saved
             }
+        }
+        .onChange(of: sortOrder) {
+            guard let first = sortOrder.first,
+                  let data = try? JSONEncoder().encode(TableSort(column: first.column, ascending: first.order == .forward))
+            else { return }
+            sortJSON = String(decoding: data, as: UTF8.self)
         }
         .onChange(of: columnCustomization) {
             if let data = try? JSONEncoder().encode(columnCustomization) {
@@ -179,8 +198,8 @@ struct ContentView: View {
             Button("Treat as Episode") { model.setKind(.episode, for: urls) }
             Button("Ignore") { model.setKind(.extra, for: urls) }
             Divider()
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }
             Button("Play") { for url in urls { NSWorkspace.shared.open(url) } }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }
             Divider()
             Button("Copy Report of Selected Files") { model.copyReport(of: urls, settings: settings) }
             Divider()
@@ -460,6 +479,14 @@ private struct StatusBar: View {
         }
         return "\(items.count) files · \(review) need review · \(checked) renames planned"
     }
+}
+
+/// Marks a table column as sortable. The rows are ordered by TableSorting, so compare is never called.
+struct ColumnComparator: SortComparator, Hashable {
+    var column: SortColumn
+    var order: SortOrder = .forward
+
+    func compare(_ lhs: ScanItem, _ rhs: ScanItem) -> ComparisonResult { .orderedSame }
 }
 
 struct TypeBadge: View {

@@ -750,6 +750,27 @@ final class ScanModel {
         episodeProposals[item.url] = proposal
     }
 
+    /// What the table sorts by for a column, in the order of comparison.
+    func sortKey(for item: ScanItem, column: SortColumn) -> [SortValue] {
+        switch column {
+        case .type:
+            let kind = kindOverrides[item.url]?.rawValue
+                ?? (episodeProposals[item.url]?.likelyExtra == true ? "Maybe extra" : item.classification?.kind.rawValue)
+            return [.text(kind)]
+        case .file: return [.text(item.url.lastPathComponent)]
+        case .length: return [.number(item.info?.duration)]
+        case .newName: return [.text(newName(for: item))]
+        case .confidence: return [.number(confidence(for: item))]
+        case .video:
+            return [.number(TableSorting.resolutionNumber(item.quality?.resolution)), .text(item.quality?.video)]
+        case .audio: return [.text(item.quality?.audio)]
+        case .language: return [.text(item.quality?.language ?? "English/other")]
+        case .notes: return [.text(item.error ?? item.classification?.reasons.joined(separator: "; "))]
+        case .destination: return [.text(destinationText(for: item))]
+        case .label: return [.text(Format.label(item.label))]
+        }
+    }
+
     func confidence(for item: ScanItem) -> Double? {
         if let proposal = episodeProposals[item.url] {
             return proposal.chosenByHand ? 1 : proposal.confidence
