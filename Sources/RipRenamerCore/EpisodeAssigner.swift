@@ -85,11 +85,11 @@ public enum EpisodeAssigner {
         return images.mapValues { evidence in
             guard evidence.similarity.keys.contains(where: hubs.contains) else { return evidence }
             var rest = evidence.similarity.filter { !hubs.contains($0.key) }
-            guard let top = rest.values.max(), top > 0 else { return ImageEvidence.FileEvidence(similarity: [:], strength: 0) }
+            guard let top = rest.values.max(), top > 0 else { return ImageEvidence.FileEvidence(similarity: [:], strength: 0, tied: evidence.tied) }
             rest = rest.mapValues { $0 / top }
             let second = rest.values.sorted(by: >).dropFirst().first ?? 0
             let strength = evidence.strength * min(1, (1 - second) / 0.3)
-            return ImageEvidence.FileEvidence(similarity: rest, strength: strength)
+            return ImageEvidence.FileEvidence(similarity: rest, strength: strength, tied: evidence.tied)
         }
     }
 
@@ -190,14 +190,30 @@ public enum EpisodeAssigner {
         var tiedGroups: [String: [Int]] = [:]
         for (fileIndex, file) in ordered.enumerated() {
             guard let evidence = images[file.id], evidence.strength >= 0.5, assignment[fileIndex] != nil else { continue }
-            let top = evidence.similarity.filter { $0.value >= 0.99 && candidateIDs.contains($0.key) }.keys.sorted()
+            let top = evidence.tied.count >= 2
+                ? evidence.tied.filter { candidateIDs.contains($0) }.sorted()
+                : evidence.similarity.filter { $0.value >= 0.99 && candidateIDs.contains($0.key) }.keys.sorted()
             guard top.count >= 2 else { continue }
             tiedGroups["\(file.disc ?? 1):\(top)", default: []].append(fileIndex)
         }
+        // Frames may have told the tied parts apart (similarities differ clearly). Then the assignment follows the
+        // frames, and agreeing with the disc order makes it trustworthy; a contradiction does not.
+        var agreeing = Set<Int>(), conflicting = Set<Int>()
         for members in tiedGroups.values where members.count >= 2 {
-            let slots = members.compactMap { assignment[$0] }.sorted { (candidates[$0].season, candidates[$0].number) < (candidates[$1].season, candidates[$1].number) }
-            // ordered is sorted by disc and title index already.
-            for (member, slot) in zip(members.sorted(), slots) { assignment[member] = slot }
+            let settled = members.allSatisfy { index in
+                guard let evidence = images[ordered[index].id], evidence.tied.count >= 2 else { return false }
+                let values = evidence.tied.compactMap { evidence.similarity[$0] }
+                return (values.max() ?? 0) - (values.min() ?? 0) >= 0.3
+            }
+            let slots = members.compactMap { assignment[$0] }
+            if settled {
+                let ascending = slots == slots.sorted { (candidates[$0].season, candidates[$0].number) < (candidates[$1].season, candidates[$1].number) }
+                for member in members { if ascending { agreeing.insert(member) } else { conflicting.insert(member) } }
+            } else {
+                let sortedSlots = slots.sorted { (candidates[$0].season, candidates[$0].number) < (candidates[$1].season, candidates[$1].number) }
+                // ordered is sorted by disc and title index already.
+                for (member, slot) in zip(members.sorted(), sortedSlots) { assignment[member] = slot }
+            }
         }
         let takenElsewhere = Set(assignment.compactMap { $0 })
         for (fileIndex, file) in ordered.enumerated() {
@@ -296,6 +312,13 @@ public enum EpisodeAssigner {
                 notes.append("Credits or frames point to an episode of another season")
             }
             if episode.season == 0 { notes.append("Special") }
+            if agreeing.contains(fileIndex) {
+                confidence = max(confidence, 0.85)
+                notes.append("Frames tell the parts apart, and they agree with the disc order")
+            } else if conflicting.contains(fileIndex) {
+                confidence = min(confidence, 0.55)
+                notes.append("Frames put the parts in the opposite order of the disc: check which part is which")
+            }
 
             // A file that fits no episode is probably an extra that was ripped by mistake.
             let own = images[file.id]

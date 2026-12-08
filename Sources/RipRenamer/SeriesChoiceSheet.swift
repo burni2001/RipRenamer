@@ -100,6 +100,7 @@ private struct CandidateRow: View {
 /// TheTVDB's still of the chosen episode next to the frame of the file that looks most like it.
 struct FrameComparisonView: View {
     @Environment(ScanModel.self) private var model
+    @Environment(AppSettings.self) private var settings
     let item: ScanItem
     let episode: EpisodeInfo?
     let evidence: ImageEvidence.FileEvidence?
@@ -123,7 +124,11 @@ struct FrameComparisonView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 } else {
-                    Text("Not compared yet. Frames are compared during Match when this is on in Settings.")
+                    Text(!settings.compareStills
+                         ? "Frame check is off in Settings."
+                         : (evidence?.strength ?? 0) >= 0.6 && (evidence?.tied.isEmpty ?? true)
+                           ? "Skipped: the credits already identified the episode."
+                           : "Not compared yet. Frames are compared during Match.")
                         .font(.caption).foregroundStyle(.tertiary)
                 }
             } else {

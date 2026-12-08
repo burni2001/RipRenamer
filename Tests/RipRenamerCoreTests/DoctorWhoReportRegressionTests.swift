@@ -97,4 +97,51 @@ import Testing
         #expect(result["d3t3"]?.episode?.id == 105)
         #expect(result["d5t5"]?.episode?.id == 110)
     }
+
+    // MARK: Frames settle a credits tie
+
+    @Test func creditsTieIsRememberedInTheEvidence() {
+        let evidence = CreditMatcher.evidence([107: 2, 108: 2, 110: 0.5, 105: 0])
+        #expect(evidence?.tied == [107, 108])
+        #expect(CreditMatcher.evidence([107: 2, 108: 1, 110: 0.5])?.tied.isEmpty == true)
+    }
+
+    @Test func frameDistancesSettleATieOnlyWhenClear() {
+        let clear = ImageEvidence.resolveTie(tied: [107, 108], distances: [107: 0.40, 108: 0.60, 110: 0.1])
+        #expect(clear == [107: 1, 108: 0.5])
+        #expect(ImageEvidence.resolveTie(tied: [107, 108], distances: [107: 0.58, 108: 0.60]) == nil)
+        #expect(ImageEvidence.resolveTie(tied: [107, 108], distances: [107: 0.4]) == nil)
+    }
+
+    private func tiedFiles(t2: [Int: Double], t3: [Int: Double]) -> (files: [EpisodeFile], images: [String: ImageEvidence.FileEvidence]) {
+        func evidence(_ own: [Int: Double]) -> ImageEvidence.FileEvidence {
+            ImageEvidence.FileEvidence(similarity: own.merging([105: 0, 110: 0.25]) { a, _ in a }, strength: 1, tied: [107, 108])
+        }
+        return ([file("d3t3", disc: 3, title: 3, minutes: 45.78), file("d4t2", disc: 4, title: 2, minutes: 46.37),
+                 file("d4t3", disc: 4, title: 3, minutes: 45.55)],
+                ["d3t3": ImageEvidence.FileEvidence(similarity: [105: 1, 110: 0], strength: 1),
+                 "d4t2": evidence(t2), "d4t3": evidence(t3)])
+    }
+
+    @Test func framesAgreeingWithDiscOrderRaiseConfidence() {
+        let (files, images) = tiedFiles(t2: [107: 1, 108: 0.5], t3: [107: 0.5, 108: 1])
+        let result = EpisodeAssigner.assign(files: files, season: 9, episodes: episodes, images: images)
+        #expect(result["d4t2"]?.episode?.id == 107 && result["d4t3"]?.episode?.id == 108)
+        #expect((result["d4t2"]?.confidence ?? 0) >= 0.8 && (result["d4t3"]?.confidence ?? 0) >= 0.8)
+    }
+
+    @Test func framesContradictingDiscOrderStayUnderTheAskThreshold() {
+        let (files, images) = tiedFiles(t2: [107: 0.5, 108: 1], t3: [107: 1, 108: 0.5])
+        let result = EpisodeAssigner.assign(files: files, season: 9, episodes: episodes, images: images)
+        #expect(result["d4t2"]?.episode?.id == 108 && result["d4t3"]?.episode?.id == 107) // follows the frames
+        #expect((result["d4t2"]?.confidence ?? 1) < Classifier.askThreshold)
+        #expect((result["d4t3"]?.confidence ?? 1) < Classifier.askThreshold)
+    }
+
+    @Test func unsettledTieStillFollowsDiscOrder() {
+        let (files, images) = tiedFiles(t2: [107: 1, 108: 1], t3: [107: 1, 108: 1])
+        let result = EpisodeAssigner.assign(files: files, season: 9, episodes: episodes, images: images)
+        #expect(result["d4t2"]?.episode?.id == 107 && result["d4t3"]?.episode?.id == 108)
+        #expect((result["d4t2"]?.confidence ?? 1) < Classifier.askThreshold)
+    }
 }

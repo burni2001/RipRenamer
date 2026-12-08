@@ -83,7 +83,8 @@ public enum CreditMatcher {
         if sorted.count >= 3, sorted[1] >= best * 0.99, sorted[2] < best * 0.99 { reference = sorted[2] }
         let lead = (best - reference) / best
         let strength = min(1, lead * 1.5) * min(1, best / 2)
-        return ImageEvidence.FileEvidence(similarity: similarity, strength: strength)
+        let tied: Set<Int> = reference == sorted[1] ? [] : Set(scores.filter { $0.value >= best * 0.99 }.keys)
+        return ImageEvidence.FileEvidence(similarity: similarity, strength: strength, tied: tied)
     }
 
     /// Lowercase letters and digits only, accents removed, single spaces.
@@ -105,6 +106,6 @@ public extension ImageEvidence.FileEvidence {
         for id in Set(a.similarity.keys).union(b.similarity.keys) {
             similarity[id] = ((a.similarity[id] ?? 0) * a.strength + (b.similarity[id] ?? 0) * b.strength) / total
         }
-        return ImageEvidence.FileEvidence(similarity: similarity, strength: max(a.strength, b.strength))
+        return ImageEvidence.FileEvidence(similarity: similarity, strength: max(a.strength, b.strength), tied: a.tied.union(b.tied))
     }
 }

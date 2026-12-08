@@ -66,11 +66,24 @@ public enum ImageEvidence {
         public var similarity: [Int: Double]
         /// 0...1: gap between the best and second-best still, relative to the spread. High = clear winner.
         public var strength: Double
+        /// Episodes the credits could not tell apart (the two parts of a story). Frames may settle them.
+        public var tied: Set<Int>
 
-        public init(similarity: [Int: Double], strength: Double) {
+        public init(similarity: [Int: Double], strength: Double, tied: Set<Int> = []) {
             self.similarity = similarity
             self.strength = strength
+            self.tied = tied
         }
+    }
+
+    /// Settles a tie between episodes the credits could not separate, using the raw frame distances to their
+    /// stills (smaller = closer). Returns the new similarities for the tied episodes (best 1, the others 0.5),
+    /// or nil when the closest still is not clearly closer than the next one.
+    public static func resolveTie(tied: Set<Int>, distances: [Int: Double], minGap: Double = 0.1) -> [Int: Double]? {
+        let rows = distances.filter { tied.contains($0.key) }.sorted { $0.value < $1.value }
+        guard rows.count >= 2, let best = rows.first, rows[1].value > 0 else { return nil }
+        guard (rows[1].value - best.value) / rows[1].value >= minGap else { return nil }
+        return Dictionary(uniqueKeysWithValues: rows.enumerated().map { ($1.key, $0 == 0 ? 1.0 : 0.5) })
     }
 
     /// A still that looks similar to every file (a dark or generic picture) says nothing about any of them.

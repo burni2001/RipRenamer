@@ -671,7 +671,7 @@ final class ScanModel {
             for (index, item) in subjects.enumerated() {
                 let lines = texts[item.url] ?? []
                 if isEnd, let evidence = CreditMatcher.evidence(CreditMatcher.scores(text: lines, credits: credits, ignoring: regulars)),
-                   evidence.strength >= 0.6 { continue }
+                   evidence.strength >= 0.6, evidence.tied.isEmpty { continue }
                 statusText = "Reading \(pass) of file \(index + 1) of \(subjects.count)…"
                 let name = item.url.lastPathComponent
                 let extractStart = ContinuousClock.now
@@ -693,7 +693,8 @@ final class ScanModel {
             seriesGroups[groupKey]?.credits[item.url.path] = evidence
             seriesGroups[groupKey]?.creditNames[item.url.path] = CreditMatcher.foundNames(text: lines, credits: credits)
                 .filter { !regulars.contains(CreditMatcher.normalize($0)) }
-            if (evidence?.strength ?? 0) >= 0.6 { decided.insert(item.url) }
+            // A tie between two episodes (the parts of a story) is not decided: frames may tell them apart.
+            if (evidence?.strength ?? 0) >= 0.6, evidence?.tied.isEmpty ?? true { decided.insert(item.url) }
         }
         assignEpisodes(groupKey: groupKey)
 
@@ -724,12 +725,24 @@ final class ScanModel {
             lap("Key frames: extract", since: extractStart, detail: "\(item.url.lastPathComponent), \(keyframes.count) frames")
             statusText = "Comparing file \(index + 1) of \(open.count) with episode stills…"
             let compareStart = ContinuousClock.now
-            let matches = await VisualMatcher.bestMatches(frames: keyframes, stills: stills)
+            // For a file whose credits tie two episodes, only those two stills matter.
+            let tiedIDs = seriesGroups[groupKey]?.credits[item.url.path]?.tied ?? []
+            let matches = await VisualMatcher.bestMatches(
+                frames: keyframes, stills: tiedIDs.isEmpty ? stills : stills.filter { tiedIDs.contains($0.key) })
             lap("Key frames: compare", since: compareStart, detail: item.url.lastPathComponent)
             bestFrames[item.url] = matches
             distances[item.url.path] = matches.mapValues(\.distance)
         }
-        seriesGroups[groupKey]?.images = ImageEvidence.evaluate(distances)
+        // Tied files: the frames settle the tie directly in the credits evidence (or leave it open).
+        var images = ImageEvidence.evaluate(distances.filter { path, _ in seriesGroups[groupKey]?.credits[path]?.tied.isEmpty ?? true })
+        for (path, row) in distances {
+            guard let credit = seriesGroups[groupKey]?.credits[path], !credit.tied.isEmpty else { continue }
+            if let settled = ImageEvidence.resolveTie(tied: credit.tied, distances: row) {
+                for (id, value) in settled { seriesGroups[groupKey]?.credits[path]?.similarity[id] = value }
+            }
+            images[path] = nil
+        }
+        seriesGroups[groupKey]?.images = images
         #endif
         assignEpisodes(groupKey: groupKey)
     }
