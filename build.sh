@@ -30,6 +30,16 @@ rm -f build/RipRenamer.zip
 ditto -c -k --keepParent "$APP" build/RipRenamer.zip
 echo "Zipped: $PWD/build/RipRenamer.zip"
 
+# Disk image with the app and an Applications link to drag it onto. The zip stays as a release asset
+# because installed versions look for RipRenamer.zip when they update.
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/riprenamer-dmg.XXXXXX")"
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+rm -f build/RipRenamer.dmg
+hdiutil create -quiet -volname "RipRenamer" -srcfolder "$STAGE" -ov -format UDZO build/RipRenamer.dmg
+rm -rf "$STAGE"
+echo "Disk image: $PWD/build/RipRenamer.dmg"
+
 if [[ "${1:-}" == "install" ]]; then
   mkdir -p ~/Applications
   rm -rf ~/Applications/RipRenamer.app

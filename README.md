@@ -40,14 +40,22 @@ Moving into the library folders (phase 4) follows.
 - Current macOS with Xcode or the Command Line Tools (Swift 6)
 - ffprobe: `brew install ffmpeg`
 
+## Install
+
+Download `RipRenamer.dmg` from the latest release, open it and drag RipRenamer to Applications.
+
 ## Build and run
 
 ```sh
 ./test.sh              # unit tests
-./build.sh             # builds build/RipRenamer.app
+./build.sh             # builds build/RipRenamer.app, RipRenamer.zip and RipRenamer.dmg
 ./build.sh install     # also copies it to ~/Applications
 ```
 
 Build files go to `~/Library/Caches/RipRenamer-build`, outside OneDrive.
 
 Created by Börni (burni2001).
+
+## Releases
+
+Upload both `build/RipRenamer.dmg` (the recommended download) and `build/RipRenamer.zip`. Installed versions update from `RipRenamer.zip`, so it must stay a release asset.
