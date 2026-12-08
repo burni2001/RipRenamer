@@ -17,6 +17,7 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 VERSION="$(tr -d '[:space:]' < VERSION)"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(git rev-list --count HEAD 2>/dev/null || echo 1)" "$APP/Contents/Info.plist"
+# Resources/AppIcon.icns is generated from Resources/AppIcon.iconset (iconutil -c icns Resources/AppIcon.iconset).
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 codesign --force --deep -s - "$APP"
 echo "Built: $PWD/$APP"
