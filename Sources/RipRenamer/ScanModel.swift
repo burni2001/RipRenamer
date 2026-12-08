@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import Observation
 import RipRenamerCore
 
@@ -968,6 +969,35 @@ final class ScanModel {
     }
 
     // MARK: - Apply / Undo
+
+    /// At start: a run whose journal still says "in progress" was cut off (crash, kill, power loss).
+    /// Tell the user what is left and offer to delete the unfinished ".partial" copies.
+    func checkInterruptedRuns() {
+        let runs = renamer.interruptedRuns()
+        guard !runs.isEmpty else { return }
+        let partials = runs.flatMap { Renamer.partialFiles(of: $0) }
+        let moved = runs.reduce(0) { $0 + $1.done.count }
+        let alert = NSAlert()
+        alert.messageText = "The last run was interrupted"
+        var text = "\(moved) files were already moved and Undo can bring them back."
+        if partials.isEmpty {
+            text += " No unfinished copies were left behind."
+        } else {
+            let f = ByteCountFormatter()
+            let size = partials.reduce(Int64(0)) { $0 + Renamer.fileSize($1) }
+            text += " \(partials.count) unfinished copy files (\(f.string(fromByteCount: size))) with the ending .partial were left in the target folders. The original files are still where they were."
+            alert.addButton(withTitle: "Delete Unfinished Copies")
+            alert.addButton(withTitle: "Keep Them")
+        }
+        if partials.isEmpty { alert.addButton(withTitle: "OK") }
+        alert.informativeText = text
+        let answer = alert.runModal()
+        if !partials.isEmpty, answer == .alertFirstButtonReturn {
+            for file in partials { try? FileManager.default.removeItem(at: file) }
+        }
+        for run in runs { try? renamer.markHandled(run) }
+        canUndo = renamer.lastUndoable() != nil
+    }
 
     func apply(settings: AppSettings) async {
         let operations = plannedOperations

@@ -84,3 +84,45 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: target.path + ".partial"))
     }
 }
+
+@Suite struct InterruptedRunTests {
+    private func makeRoot() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("rr-int-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    @Test func finishedRunIsNotInterrupted() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("a.mkv")
+        try Data(repeating: 1, count: 100).write(to: source)
+        let renamer = Renamer(journalFolder: root.appendingPathComponent("j"))
+        try renamer.apply([RenameOperation(source: source, destination: root.appendingPathComponent("b.mkv"))])
+        #expect(renamer.interruptedRuns().isEmpty)
+    }
+
+    @Test func runLeftInProgressIsFoundAndItsPartialFilesToo() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let renamer = Renamer(journalFolder: root.appendingPathComponent("j"))
+        let operation = RenameOperation(source: root.appendingPathComponent("a.mkv"),
+                                        destination: root.appendingPathComponent("b.mkv"))
+        // What a crash leaves behind: a journal that still says "in progress" and a half copy.
+        try renamer.save(RenameJournal(planned: [operation], inProgress: true))
+        try Data(repeating: 1, count: 10).write(to: root.appendingPathComponent("b.mkv.partial"))
+        let runs = renamer.interruptedRuns()
+        #expect(runs.count == 1)
+        #expect(Renamer.partialFiles(of: runs[0]).map(\.lastPathComponent) == ["b.mkv.partial"])
+        try renamer.markHandled(runs[0])
+        #expect(renamer.interruptedRuns().isEmpty)
+    }
+
+    @Test func oldJournalsWithoutTheMarkerAreIgnored() throws {
+        let root = try makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let renamer = Renamer(journalFolder: root.appendingPathComponent("j"))
+        try renamer.save(RenameJournal())
+        #expect(renamer.interruptedRuns().isEmpty)
+    }
+}

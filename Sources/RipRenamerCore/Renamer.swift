@@ -87,9 +87,17 @@ public struct RenameJournal: Codable, Sendable, Equatable, Identifiable {
     /// Folders the run created, so undo can remove them again when empty.
     public var createdFolders: [URL]
     public var undoneAt: Date?
+    /// What the run set out to do. Lets the app find leftover ".partial" files after an interruption.
+    public var planned: [RenameOperation]?
+    /// true while a run is going. A journal that still says true at the next start was interrupted
+    /// (crash, kill, power loss). nil in journals from older versions.
+    public var inProgress: Bool?
 
     public init(id: UUID = UUID(), date: Date = Date(), done: [RenameOperation] = [],
-                createdFolders: [URL] = [], undoneAt: Date? = nil) {
+                createdFolders: [URL] = [], undoneAt: Date? = nil,
+                planned: [RenameOperation]? = nil, inProgress: Bool? = nil) {
+        self.planned = planned
+        self.inProgress = inProgress
         self.id = id
         self.date = date
         self.done = done
@@ -200,7 +208,7 @@ public struct Renamer: Sendable {
         (try? url.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier as? AnyHashable
     }
 
-    static func fileSize(_ url: URL) -> Int64 {
+    public static func fileSize(_ url: URL) -> Int64 {
         Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
     }
 
@@ -245,26 +253,49 @@ public struct Renamer: Sendable {
         let problems = Renamer.validate(operations, fileManager: fileManager)
         guard problems.isEmpty else { throw RenameError.problems(problems) }
 
-        var journal = RenameJournal()
+        var journal = RenameJournal(planned: operations, inProgress: true)
+        try save(journal)
         var tracker = Renamer.makeTracker(operations, fileManager: fileManager, cancel: cancel, report: progress)
         for operation in operations where operation.source.standardizedFileURL != operation.destination.standardizedFileURL {
             do {
                 let folder = operation.destination.deletingLastPathComponent()
                 journal.createdFolders += try createFolder(folder, fileManager: fileManager)
+                try save(journal)
                 try Renamer.transfer(from: operation.source, to: operation.destination,
                                      fileManager: fileManager, tracker: &tracker)
                 journal.done.append(operation)
                 try save(journal)
             } catch is CancelledTransfer {
+                journal.inProgress = false
                 try? save(journal)
                 throw RenameError.cancelled(journal: journal)
             } catch {
+                journal.inProgress = false
                 try? save(journal)
                 throw RenameError.failed(operation: operation, underlying: error.localizedDescription, journal: journal)
             }
         }
+        journal.inProgress = false
         try save(journal)
         return journal
+    }
+
+    /// Runs that were cut off (the journal still says "in progress") and not undone since.
+    public func interruptedRuns() -> [RenameJournal] {
+        loadAll().filter { $0.inProgress == true && $0.undoneAt == nil }
+    }
+
+    /// Unfinished copies ("<name>.partial") a run left at its planned destinations.
+    public static func partialFiles(of journal: RenameJournal, fileManager: FileManager = .default) -> [URL] {
+        (journal.planned ?? []).map { URL(fileURLWithPath: $0.destination.path + ".partial") }
+            .filter { fileManager.fileExists(atPath: $0.path) }
+    }
+
+    /// Records that the user has seen the interrupted run, so the app does not ask again.
+    public func markHandled(_ journal: RenameJournal) throws {
+        var handled = journal
+        handled.inProgress = false
+        try save(handled)
     }
 
     /// Moves everything back, newest first, and removes folders the run created if they are empty.
@@ -410,10 +441,16 @@ public struct Renamer: Sendable {
         let output = try FileHandle(forWritingTo: target)
         defer { try? input.close(); try? output.close() }
         var hasher = SHA256()
-        while let data = try input.read(upToCount: chunk), !data.isEmpty {
-            hasher.update(data: data)
-            try output.write(contentsOf: data)
-            try tracker.add(Int64(data.count), file: name)
+        // One autorelease pool per block: FileHandle hands out autoreleased buffers, and without the pool
+        // they pile up until the whole file is done (a 10 GB remux then needs gigabytes of memory).
+        var finished = false
+        while !finished {
+            try autoreleasepool {
+                guard let data = try input.read(upToCount: chunk), !data.isEmpty else { finished = true; return }
+                hasher.update(data: data)
+                try output.write(contentsOf: data)
+                try tracker.add(Int64(data.count), file: name)
+            }
         }
         try output.synchronize()
         return hasher.finalize()
@@ -423,9 +460,13 @@ public struct Renamer: Sendable {
         let input = try FileHandle(forReadingFrom: url)
         defer { try? input.close() }
         var hasher = SHA256()
-        while let data = try input.read(upToCount: chunk), !data.isEmpty {
-            hasher.update(data: data)
-            try tracker.add(Int64(data.count), file: name)
+        var finished = false
+        while !finished {
+            try autoreleasepool {
+                guard let data = try input.read(upToCount: chunk), !data.isEmpty else { finished = true; return }
+                hasher.update(data: data)
+                try tracker.add(Int64(data.count), file: name)
+            }
         }
         return hasher.finalize()
     }

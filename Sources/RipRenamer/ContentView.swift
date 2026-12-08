@@ -169,6 +169,7 @@ struct ContentView: View {
         }
         .onAppear {
             model.settingsRef = settings
+            model.checkInterruptedRuns()
             if let data = sortJSON.data(using: .utf8), let saved = try? JSONDecoder().decode(TableSort.self, from: data) {
                 sortOrder = [ColumnComparator(column: saved.column, order: saved.ascending ? .forward : .reverse)]
             }
