@@ -2,10 +2,11 @@ import Foundation
 import Observation
 import RipRenamerCore
 
-/// User settings, stored in UserDefaults. API keys live in the Keychain instead.
+/// User settings, stored in UserDefaults. API keys live in a protected file (CredentialStore).
 @Observable
 final class AppSettings {
     private let defaults: UserDefaults
+    private let credentials: CredentialStore
 
     var inboxFolder: String { didSet { defaults.set(inboxFolder, forKey: Keys.inbox) } }
     var movieFolders: [String] { didSet { defaults.set(movieFolders, forKey: Keys.movies) } }
@@ -31,15 +32,17 @@ final class AppSettings {
     var autoCheckUpdates: Bool { didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoUpdates) } }
     var lastUpdateCheck: Date? { didSet { defaults.set(lastUpdateCheck, forKey: Keys.lastUpdateCheck) } }
 
-    var tmdbKey: String {
-        didSet { Keychain.save(tmdbKey, account: Keys.tmdbAccount) }
-    }
-    var tvdbKey: String {
-        didSet { Keychain.save(tvdbKey, account: Keys.tvdbAccount) }
+    var tmdbKey: String { didSet { saveKeys() } }
+    var tvdbKey: String { didSet { saveKeys() } }
+
+    private func saveKeys() {
+        try? credentials.save(.init(tmdb: tmdbKey, tvdb: tvdbKey))
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard,
+         credentials: CredentialStore = CredentialStore(directory: CredentialStore.defaultDirectory)) {
         self.defaults = defaults
+        self.credentials = credentials
         inboxFolder = defaults.string(forKey: Keys.inbox) ?? "/Volumes/Medien3/Rips"
         movieFolders = defaults.stringArray(forKey: Keys.movies) ?? ["/Volumes/Medien2/Filme"]
         seriesFolders = defaults.stringArray(forKey: Keys.series)
@@ -55,8 +58,22 @@ final class AppSettings {
         newSeriesRoot = defaults.string(forKey: Keys.newSeriesRoot) ?? ""
         autoCheckUpdates = defaults.object(forKey: Keys.autoUpdates) as? Bool ?? true
         lastUpdateCheck = defaults.object(forKey: Keys.lastUpdateCheck) as? Date
-        tmdbKey = Keychain.load(account: Keys.tmdbAccount) ?? ""
-        tvdbKey = Keychain.load(account: Keys.tvdbAccount) ?? ""
+        if let keys = credentials.load() {
+            tmdbKey = keys.tmdb
+            tvdbKey = keys.tvdb
+        } else {
+            // One-time migration: read the old Keychain entries (last prompt ever), store them in the
+            // file, and never touch the Keychain again. The old entries stay where they are.
+            let tmdb = Keychain.lookup(account: Keys.tmdbAccount)
+            let tvdb = Keychain.lookup(account: Keys.tvdbAccount)
+            tmdbKey = tmdb.value ?? ""
+            tvdbKey = tvdb.value ?? ""
+            // Only write the file (which ends the migration) when the Keychain answered clearly.
+            // After a cancelled prompt it asks again at the next start.
+            if tmdb.definite && tvdb.definite {
+                try? credentials.save(.init(tmdb: tmdbKey, tvdb: tvdbKey))
+            }
+        }
     }
 
     private enum Keys {

@@ -21,18 +21,18 @@ struct ContentView: View {
                 Banner(text: message, style: .info) { model.infoMessage = nil }
             }
             table
-            StatusBar()
-        }
-        .overlay(alignment: .trailing) {
-            if showInspector {
-                DetailView(item: model.items.first { $0.id == selection })
-                    .scrollContentBackground(.hidden)
-                    .frame(width: 340)
-                    .frame(maxHeight: .infinity)
-                    .modifier(GlassPanel())
-                    .padding(12)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                .overlay(alignment: .trailing) {
+                if showInspector {
+                    DetailView(item: model.items.first { $0.id == selection })
+                        .scrollContentBackground(.hidden)
+                        .frame(width: 340)
+                        .frame(maxHeight: .infinity)
+                        .modifier(GlassPanel())
+                        .padding(12)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
+            StatusBar()
         }
         .toolbar { toolbar }
         .dropDestination(for: URL.self) { urls, _ in

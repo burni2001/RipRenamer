@@ -1,24 +1,14 @@
 import Foundation
 import Security
 
-/// Minimal generic-password storage in the login Keychain.
+/// Read-only access to the old login Keychain entries, used once to migrate the API keys into
+/// CredentialStore. Never written or deleted: both would trigger a password prompt.
 enum Keychain {
     static let service = "RipRenamer"
 
-    static func save(_ value: String, account: String) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        SecItemDelete(query as CFDictionary)
-        guard !value.isEmpty else { return }
-        var item = query
-        item[kSecValueData as String] = Data(value.utf8)
-        SecItemAdd(item as CFDictionary, nil)
-    }
-
-    static func load(account: String) -> String? {
+    /// The stored value and whether the Keychain gave a definite answer (found, or no such entry).
+    /// A cancelled or denied prompt is not definite: the caller must ask again next time.
+    static func lookup(account: String) -> (value: String?, definite: Bool) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -27,8 +17,10 @@ enum Keychain {
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else {
+            return (nil, status == errSecItemNotFound)
+        }
+        return (String(data: data, encoding: .utf8), true)
     }
 }

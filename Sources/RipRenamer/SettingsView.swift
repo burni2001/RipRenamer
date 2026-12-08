@@ -34,7 +34,7 @@ struct SettingsView: View {
                     Text("TMDB (movies)")
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("API key or API Read Access Token from themoviedb.org → Settings → API. Stored in your Keychain.")
+                        Text("API key or API Read Access Token from themoviedb.org → Settings → API. Stored in your Application Support folder, readable only by you.")
                         Text(TMDB.attribution)
                         Link("themoviedb.org", destination: TMDB.website)
                     }
@@ -45,7 +45,7 @@ struct SettingsView: View {
                     Text("TheTVDB (series)")
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Free project key from thetvdb.com. Stored in your Keychain.")
+                        Text("Free project key from thetvdb.com. Stored in your Application Support folder, readable only by you.")
                         TheTVDBAttribution()
                     }
                 }
