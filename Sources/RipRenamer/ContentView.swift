@@ -7,6 +7,8 @@ struct ContentView: View {
     @Environment(ScanModel.self) private var model
     @State private var selection: ScanItem.ID?
     @State private var showInspector = true
+    @State private var showModeMenu = false
+    @State private var showReportMenu = false
     /// Column order, visibility and widths as JSON, readable with `defaults read`.
     @AppStorage("tableColumnLayout") private var columnLayoutJSON = ""
     @State private var columnCustomization = TableColumnCustomization<ScanItem>()
@@ -210,7 +212,7 @@ struct ContentView: View {
     }
 
     private var toolbarTiles: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Button {
                 Task { await model.scan(settings: settings) }
             } label: {
@@ -222,7 +224,7 @@ struct ContentView: View {
             Button {
                 Task { await model.matchAll(settings: settings) }
             } label: {
-                ActionLabel(title: "Match", icon: "wand.and.stars", tint: .purple)
+                ActionLabel(title: "Match", icon: "wand.and.stars", tint: .accentColor)
             }
             .disabled(model.isMatching || model.isScanning || !model.hasMatchableItems)
             .help(model.isMatching ? "Matching is running"
@@ -233,48 +235,57 @@ struct ContentView: View {
             Button {
                 confirmApply = true
             } label: {
-                ActionLabel(title: settings.moveToLibrary ? "Move" : "Rename", icon: "checkmark.circle.fill", tint: .green)
+                ActionLabel(title: settings.moveToLibrary ? "Move" : "Rename", icon: "checkmark.circle.fill", tint: .white)
             }
+            .tint(applyDisabledReason == nil ? Color.green : nil)
             .disabled(applyDisabledReason != nil)
             .help(applyDisabledReason ?? (settings.moveToLibrary
                   ? "Rename the checked files and move them into the library"
                   : "Rename the checked files"))
 
-            Menu {
+            Button {
+                showModeMenu = true
+            } label: {
+                ActionLabel(title: "Mode", icon: "slider.horizontal.3", tint: .accentColor)
+            }
+            .popover(isPresented: $showModeMenu, arrowEdge: .bottom) {
                 Picker("Apply mode", selection: Bindable(settings).moveToLibrary) {
                     Text("Rename only").tag(false)
                     Text("Rename and move to library").tag(true)
                 }
-                .pickerStyle(.inline)
-            } label: {
-                ActionLabel(title: "Mode", icon: "slider.horizontal.3", tint: .accentColor)
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
+                .padding(12)
             }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .buttonStyle(ToolbarTileStyle())
-            .fixedSize()
             .help("What Apply does: rename only, or rename and move into the library")
 
             Button {
                 Task { await model.undoLast(settings: settings) }
             } label: {
-                ActionLabel(title: "Undo", icon: "arrow.uturn.backward", tint: .orange)
+                ActionLabel(title: "Undo", icon: "arrow.uturn.backward", tint: .accentColor)
             }
             .disabled(!model.canUndo || model.isScanning || model.isApplying)
             .help(model.canUndo ? "Undo the last rename run" : "Nothing to undo")
 
-            Menu {
-                Button("Copy Report of Unrecognized Files") { model.copyReport(scope: .needsAttention, settings: settings) }
-                Button("Copy Report of All Files") { model.copyReport(scope: .everything, settings: settings) }
+            Button {
+                showReportMenu = true
             } label: {
                 ActionLabel(title: "Report", icon: "doc.on.clipboard", tint: .accentColor)
-            } primaryAction: {
-                model.copyReport(scope: .needsAttention, settings: settings)
             }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .buttonStyle(ToolbarTileStyle())
-            .fixedSize()
+            .popover(isPresented: $showReportMenu, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Button("Copy Report of Unrecognized Files") {
+                        showReportMenu = false
+                        model.copyReport(scope: .needsAttention, settings: settings)
+                    }
+                    Button("Copy Report of All Files") {
+                        showReportMenu = false
+                        model.copyReport(scope: .everything, settings: settings)
+                    }
+                }
+                .buttonStyle(.link)
+                .padding(12)
+            }
             .disabled(model.items.isEmpty)
             .help(model.items.isEmpty ? "Scan a folder first"
                   : "Copy a text report of the files that weren't recognized, to paste into the chat")
@@ -286,7 +297,7 @@ struct ContentView: View {
             }
             .help("Scan a different folder")
         }
-        .buttonStyle(ToolbarTileStyle())
+        .modifier(TileStyle(prominent: false))
     }
 
     private func chooseFolder() {
@@ -309,34 +320,28 @@ private struct ActionLabel: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        VStack(spacing: 3) {
-            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).frame(height: 20)
+        VStack(spacing: 2) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).frame(height: 18)
             Text(title).font(.system(size: 11)).lineLimit(1)
         }
         .foregroundStyle(isEnabled ? tint : Color.secondary)
         .opacity(isEnabled ? 1 : 0.35)
-        .frame(width: 64, height: 44)
+        .frame(width: 60, height: 32)
     }
 }
 
-/// One shared rounded tile for every toolbar action: subtle fill, hover and pressed states, none when disabled.
-private struct ToolbarTileStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Tile(configuration: configuration)
-    }
+/// Liquid Glass on macOS 26+, plain bordered buttons before. The main action is prominent green.
+private struct TileStyle: ViewModifier {
+    let prominent: Bool
 
-    private struct Tile: View {
-        let configuration: ButtonStyleConfiguration
-        @Environment(\.isEnabled) private var isEnabled
-        @State private var hovering = false
-
-        var body: some View {
-            let fill: Double = !isEnabled ? 0.05 : configuration.isPressed ? 0.20 : hovering ? 0.13 : 0.07
-            configuration.label
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(fill)))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(isEnabled ? 0.12 : 0.06), lineWidth: 0.5))
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .onHover { hovering = $0 }
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            if prominent { content.buttonStyle(.glassProminent).tint(.green) }
+            else { content.buttonStyle(.glass) }
+        } else {
+            if prominent { content.buttonStyle(.borderedProminent).tint(.green) }
+            else { content.buttonStyle(.bordered) }
         }
     }
 }
