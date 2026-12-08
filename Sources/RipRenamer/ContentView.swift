@@ -190,21 +190,19 @@ struct ContentView: View {
             }
         }
         .contextMenu(forSelectionType: ScanItem.ID.self) { urls in
-            Button("Copy Column Layout") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(columnLayoutJSON, forType: .string)
-            }
+            Button("Play") { for url in urls { NSWorkspace.shared.open(url) } }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }
             Divider()
             Button("Treat as Movie") { model.setKind(.movie, for: urls) }
             Button("Treat as Episode") { model.setKind(.episode, for: urls) }
             Button("Ignore") { model.setKind(.extra, for: urls) }
             Divider()
-            Button("Play") { for url in urls { NSWorkspace.shared.open(url) } }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }
-            Divider()
             Button("Copy Report of Selected Files") { model.copyReport(of: urls, settings: settings) }
             Divider()
             Button("Automatic Type") { model.setKind(nil, for: urls) }
+        } primaryAction: { urls in
+            // Double-click: play, like the menu item.
+            for url in urls { NSWorkspace.shared.open(url) }
         }
         .overlay {
             if model.items.isEmpty && !model.isScanning {
