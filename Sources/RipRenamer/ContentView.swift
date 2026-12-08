@@ -183,71 +183,87 @@ struct ContentView: View {
         }
     }
 
+    private var applyDisabledReason: String? {
+        if model.isScanning { return "Wait until the scan is finished" }
+        if model.isApplying { return "Wait until the current run is finished" }
+        if model.items.isEmpty { return "Scan a folder first" }
+        if model.plannedOperations.isEmpty { return "Nothing to rename: match files and check at least one" }
+        return nil
+    }
+
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
+        ToolbarItemGroup(placement: .principal) {
             Button {
                 Task { await model.scan(settings: settings) }
             } label: {
-                Label("Scan", systemImage: "arrow.clockwise")
+                ActionLabel(title: "Scan", icon: "arrow.clockwise", tint: .accentColor)
             }
             .disabled(model.isScanning)
-            .help("Scan the inbox folder (⌘R)")
-        }
-        ToolbarItem(placement: .primaryAction) {
+            .help(model.isScanning ? "A scan is running" : "Scan the inbox folder (⌘R)")
+
             Button {
                 Task { await model.matchAll(settings: settings) }
             } label: {
-                Label("Match", systemImage: "wand.and.stars")
+                ActionLabel(title: "Match", icon: "wand.and.stars", tint: .purple)
             }
             .disabled(model.isMatching || model.isScanning || !model.hasMatchableItems)
-            .help(model.hasMatchableItems
+            .help(model.isMatching ? "Matching is running"
+                  : model.hasMatchableItems
                   ? "Look up movies on TMDB and episodes on TheTVDB"
-                  : "No movies or episodes in this folder. Right-click a file to set its type.")
-        }
-        ToolbarItem(placement: .primaryAction) {
+                  : "Scan a folder with movies or episodes first. Right-click a file to set its type.")
+
             Button {
                 confirmApply = true
             } label: {
-                Label("Apply", systemImage: "checkmark.circle")
+                ActionLabel(title: settings.moveToLibrary ? "Move" : "Rename", icon: "checkmark.circle.fill", tint: .green)
             }
-            .disabled(model.plannedOperations.isEmpty || model.isScanning || model.isApplying)
-            .help(settings.moveToLibrary ? "Rename the checked files and move them into the library" : "Rename the checked files")
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Picker("Apply mode", selection: Bindable(settings).moveToLibrary) {
-                Text("Rename only").tag(false)
-                Text("Rename and move to library").tag(true)
+            .disabled(applyDisabledReason != nil)
+            .help(applyDisabledReason ?? (settings.moveToLibrary
+                  ? "Rename the checked files and move them into the library"
+                  : "Rename the checked files"))
+
+            Menu {
+                Picker("Apply mode", selection: Bindable(settings).moveToLibrary) {
+                    Text("Rename only").tag(false)
+                    Text("Rename and move to library").tag(true)
+                }
+                .pickerStyle(.inline)
+            } label: {
+                ActionLabel(title: "Mode", icon: "slider.horizontal.3", tint: .accentColor)
             }
-            .pickerStyle(.menu)
-            .help("What Apply does")
-        }
-        ToolbarItem(placement: .primaryAction) {
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("What Apply does: rename only, or rename and move into the library")
+
             Button {
                 Task { await model.undoLast(settings: settings) }
             } label: {
-                Label("Undo", systemImage: "arrow.uturn.backward")
+                ActionLabel(title: "Undo", icon: "arrow.uturn.backward", tint: .orange)
             }
             .disabled(!model.canUndo || model.isScanning || model.isApplying)
-            .help("Undo the last rename run")
-        }
-        ToolbarItem(placement: .primaryAction) {
+            .help(model.canUndo ? "Undo the last rename run" : "Nothing to undo")
+
             Menu {
                 Button("Copy Report of Unrecognized Files") { model.copyReport(scope: .needsAttention, settings: settings) }
                 Button("Copy Report of All Files") { model.copyReport(scope: .everything, settings: settings) }
             } label: {
-                Label("Copy Report", systemImage: "doc.on.clipboard")
+                ActionLabel(title: "Report", icon: "doc.on.clipboard", tint: .accentColor)
             } primaryAction: {
                 model.copyReport(scope: .needsAttention, settings: settings)
             }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
             .disabled(model.items.isEmpty)
-            .help("Copy a text report of the files that weren't recognized, to paste into the chat")
-        }
-        ToolbarItem(placement: .primaryAction) {
+            .help(model.items.isEmpty ? "Scan a folder first"
+                  : "Copy a text report of the files that weren't recognized, to paste into the chat")
+
             Button {
                 chooseFolder()
             } label: {
-                Label("Choose Folder", systemImage: "folder")
+                ActionLabel(title: "Folder", icon: "folder", tint: .accentColor)
             }
             .help("Scan a different folder")
         }
@@ -257,6 +273,7 @@ struct ContentView: View {
             } label: {
                 Label("Details", systemImage: "sidebar.right")
             }
+            .help("Show or hide the details panel")
         }
     }
 
@@ -269,6 +286,25 @@ struct ContentView: View {
         if panel.runModal() == .OK, let url = panel.url {
             Task { await model.scan(settings: settings, folder: url.path) }
         }
+    }
+}
+
+/// Toolbar button label: icon over text, in color when usable and clearly dimmed when disabled.
+private struct ActionLabel: View {
+    let title: String
+    let icon: String
+    let tint: Color
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+            Text(title).font(.caption2)
+        }
+        .foregroundStyle(isEnabled ? tint : Color.secondary)
+        .opacity(isEnabled ? 1 : 0.35)
+        .frame(minWidth: 48)
+        .contentShape(Rectangle())
     }
 }
 

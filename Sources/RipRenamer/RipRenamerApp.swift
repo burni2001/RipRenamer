@@ -50,18 +50,24 @@ struct RipRenamerApp: App {
     }
 
     private func showAbout() {
-        let credits = NSMutableAttributedString(
-            string: "Created by Börni (burni2001)\n\n\(TMDB.attribution)\n",
-            attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)]
-        )
-        credits.append(NSAttributedString(
-            string: TheTVDB.attribution,
-            attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
-                         .link: TheTVDB.subscribe]
-        ))
-        NSApplication.shared.orderFrontStandardAboutPanel(options: [
-            .applicationName: "Rip Renamer",
-            .credits: credits
-        ])
+        let small = [NSAttributedString.Key.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)]
+        let bold = [NSAttributedString.Key.font: NSFont.boldSystemFont(ofSize: NSFont.smallSystemFontSize)]
+        let credits = NSMutableAttributedString()
+        func line(_ text: String, link: URL? = nil, attributes: [NSAttributedString.Key: Any] = small) {
+            var attrs = attributes
+            if let link { attrs[.link] = link }
+            credits.append(NSAttributedString(string: text, attributes: attrs))
+        }
+        line("Created by Börni (burni2001)\n")
+        line("github.com/burni2001/RipRenamer\n\n", link: URL(string: "https://github.com/burni2001/RipRenamer"))
+        line("Data sources\n", attributes: bold)
+        line("\(TheTVDB.attributionLead) ")
+        line("\(TheTVDB.attributionCall)\n", link: TheTVDB.subscribe)
+        line("thetvdb.com\n\n", link: URL(string: "https://thetvdb.com"))
+        line("\(TMDB.attribution)\n")
+        line("themoviedb.org", link: URL(string: "https://www.themoviedb.org"))
+        credits.setAlignment(.center, range: NSRange(location: 0, length: credits.length))
+        // Name, icon, version and copyright come from Info.plist, so nothing appears twice.
+        NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: credits])
     }
 }
