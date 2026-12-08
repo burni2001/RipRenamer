@@ -49,6 +49,11 @@ import Testing
         #expect(label == DiscLabel(title: "Doctor Who", season: 0, disc: 1, titleIndex: 2))
     }
 
+    @Test func germanKomplettbox() {
+        let label = DiscLabelParser.parse("Doctor Who - Staffel 9 - Komplettbox - Disc 1_t00.mkv")
+        #expect(label == DiscLabel(title: "Doctor Who", season: 9, disc: 1, titleIndex: 0))
+    }
+
     @Test func completeSeriesBox() {
         let label = DiscLabelParser.parse("FUTURAMA_THE_COMPLETE_SEASON_3_D1")
         #expect(label.title == "Futurama")

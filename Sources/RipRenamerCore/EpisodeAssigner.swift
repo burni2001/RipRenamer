@@ -203,7 +203,7 @@ public enum EpisodeAssigner {
                 confidence = min(confidence, 0.5)
                 notes.append("Tie with another episode")
             }
-            if let own = images[file.id], own.strength < 0.3, (part.image ?? 0) < 0.99 {
+            if let own = images[file.id], own.strength < 0.3 {
                 confidence = min(confidence, 0.55)
                 notes.append("Credits and frames don't single out an episode; this rests on disc order and length")
             }

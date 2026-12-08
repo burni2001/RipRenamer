@@ -76,8 +76,10 @@ public enum DiscLabelParser {
         }
 
         // Box set words are not part of the title.
-        text = text.replacingOccurrences(of: #"(?i)\b(?:the\s+)?complete\b(?:\s+(?:series|season|collection)\b)?|\bbox\s*set\b"#,
+        text = text.replacingOccurrences(of: #"(?i)\b(?:the\s+)?complete\b(?:\s+(?:series|season|collection)\b)?|\bbox\s*set\b|\b(?:komplett|gesamt)\s*(?:box|serie|edition)\b"#,
                                          with: " ", options: .regularExpression)
+        // Dashes left behind by removed words ("Show - Staffel 9 - Komplettbox") collapse to one.
+        text = text.replacingOccurrences(of: #"(?:\s*-\s*){2,}"#, with: " - ", options: .regularExpression)
         var title = collapseSpaces(text)
             .trimmingCharacters(in: CharacterSet(charactersIn: " -"))
         if title == title.uppercased(), title.rangeOfCharacter(from: .letters) != nil {

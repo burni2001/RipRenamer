@@ -7,6 +7,9 @@ struct ContentView: View {
     @Environment(ScanModel.self) private var model
     @State private var selection: ScanItem.ID?
     @State private var showInspector = true
+    /// Column order, visibility and widths as JSON, readable with `defaults read`.
+    @AppStorage("tableColumnLayout") private var columnLayoutJSON = ""
+    @State private var columnCustomization = TableColumnCustomization<ScanItem>()
     @State private var confirmApply = false
 
     var body: some View {
@@ -65,42 +68,90 @@ struct ContentView: View {
     }
 
     private var table: some View {
-        Table(model.items, selection: $selection) {
-            TableColumn("File") { item in
+        Table(model.items, selection: $selection, columnCustomization: $columnCustomization) {
+            // Default order, widths and visibility follow Bernhard's layout of 2026-12-08.
+            Group {
+            TableColumn("Type") { (item: ScanItem) in TypeBadge(model: model, item: item) }
+                .width(min: 70, ideal: 82)
+                .customizationID("type")
+            TableColumn("File") { (item: ScanItem) in
                 Text(item.url.lastPathComponent).help(item.url.path)
             }
-            .width(min: 180, ideal: 240)
-            TableColumn("Disc Label") { item in Text(Format.label(item.label)) }
-                .width(min: 140, ideal: 200)
-            TableColumn("Length") { item in
+            .width(min: 180, ideal: 235)
+            .customizationID("file")
+            .disabledCustomizationBehavior(.visibility)
+            TableColumn("Length") { (item: ScanItem) in
                 Text(item.info.map { Format.duration($0.duration) } ?? "–").monospacedDigit()
             }
             .width(60)
-            TableColumn("Video") { item in
+            .customizationID("length")
+            TableColumn("New Name") { (item: ScanItem) in NewNameCell(model: model, item: item) }
+                .width(min: 200, ideal: 344)
+                .customizationID("newname")
+            .disabledCustomizationBehavior(.visibility)
+            TableColumn("Confidence") { (item: ScanItem) in
+                if let value = model.confidence(for: item) {
+                    Text("\(Int((value * 100).rounded())) %").monospacedDigit()
+                        .foregroundStyle(value >= Classifier.askThreshold ? Color.primary : Color.orange)
+                } else {
+                    Text("–").foregroundStyle(.secondary)
+                }
+            }
+            .width(min: 50, ideal: 60)
+            .customizationID("confidence")
+            }
+            Group {
+            TableColumn("Video") { (item: ScanItem) in
                 Text(item.quality.map { [$0.resolution, $0.video].compactMap { $0 }.joined(separator: " ") } ?? "–")
             }
-            .width(min: 100, ideal: 140)
-            TableColumn("Audio") { item in Text(item.quality?.audio ?? "–") }
-                .width(min: 90, ideal: 130)
-            TableColumn("Language") { item in Text(item.quality?.language ?? "English/other") }
-                .width(min: 70, ideal: 90)
-            TableColumn("New Name") { item in NewNameCell(item: item) }
-                .width(min: 200, ideal: 380)
-            TableColumn("Type") { item in TypeBadge(item: item) }
-                .width(min: 90, ideal: 110)
-            TableColumn("Test") { item in BenchmarkCell(item: item) }
-                .width(min: 60, ideal: 90)
-            TableColumn("Notes") { item in
+            .width(min: 80, ideal: 92)
+            .customizationID("video")
+            TableColumn("Audio") { (item: ScanItem) in Text(item.quality?.audio ?? "–") }
+                .width(min: 80, ideal: 92)
+                .customizationID("audio")
+            TableColumn("Language") { (item: ScanItem) in Text(item.quality?.language ?? "English/other") }
+                .width(min: 70, ideal: 86)
+                .customizationID("language")
+            TableColumn("Notes") { (item: ScanItem) in
                 Text(item.error ?? item.classification?.reasons.joined(separator: "; ") ?? "")
                     .foregroundStyle(item.error == nil ? Color.secondary : Color.red)
                     .help(item.error ?? item.classification?.reasons.joined(separator: "\n") ?? "")
             }
             .width(min: 120, ideal: 220)
+            .customizationID("notes")
+            TableColumn("Disc Label") { (item: ScanItem) in Text(Format.label(item.label)) }
+                .width(min: 140, ideal: 200)
+                .customizationID("label")
+                .defaultVisibility(.hidden)
+            TableColumn("Test") { (item: ScanItem) in BenchmarkCell(model: model, item: item) }
+                .width(min: 60, ideal: 90)
+                .customizationID("test")
+                .defaultVisibility(.hidden)
+            }
+        }
+        .onAppear {
+            if let data = columnLayoutJSON.data(using: .utf8),
+               let saved = try? JSONDecoder().decode(TableColumnCustomization<ScanItem>.self, from: data) {
+                columnCustomization = saved
+            }
+        }
+        .onChange(of: columnCustomization) {
+            if let data = try? JSONEncoder().encode(columnCustomization) {
+                columnLayoutJSON = String(decoding: data, as: UTF8.self)
+            }
         }
         .contextMenu(forSelectionType: ScanItem.ID.self) { urls in
+            Button("Copy Column Layout") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(columnLayoutJSON, forType: .string)
+            }
+            Divider()
             Button("Treat as Movie") { model.setKind(.movie, for: urls) }
             Button("Treat as Episode") { model.setKind(.episode, for: urls) }
             Button("Ignore") { model.setKind(.extra, for: urls) }
+            Divider()
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(urls)) }
+            Button("Play") { for url in urls { NSWorkspace.shared.open(url) } }
             Divider()
             Button("Copy Report of Selected Files") { model.copyReport(of: urls, settings: settings) }
             Divider()
@@ -226,7 +277,7 @@ private struct Banner: View {
 }
 
 private struct NewNameCell: View {
-    @Environment(ScanModel.self) private var model
+    let model: ScanModel
     let item: ScanItem
 
     var body: some View {
@@ -299,7 +350,7 @@ private struct StatusBar: View {
 }
 
 struct TypeBadge: View {
-    @Environment(ScanModel.self) private var model
+    let model: ScanModel
     let item: ScanItem
 
     var body: some View {
@@ -331,7 +382,7 @@ struct TypeBadge: View {
 
 /// In test mode: did the content-based recognition find the episode from the (hidden) file name?
 private struct BenchmarkCell: View {
-    @Environment(ScanModel.self) private var model
+    let model: ScanModel
     let item: ScanItem
 
     var body: some View {

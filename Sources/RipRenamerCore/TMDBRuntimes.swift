@@ -11,9 +11,11 @@ public struct TMDBEpisode: Sendable, Equatable {
     public var directors: [String]
     public var guests: [String]
     public var stills: [URL]
+    public var name: String?
 
     public init(season: Int, number: Int, runtime: Int? = nil, airDate: String? = nil, writers: [String] = [],
-                directors: [String] = [], guests: [String] = [], stills: [URL] = []) {
+                directors: [String] = [], guests: [String] = [], stills: [URL] = [], name: String? = nil) {
+        self.name = name
         self.season = season
         self.number = number
         self.runtime = runtime
@@ -51,6 +53,64 @@ public struct TMDBSeries: Sendable, Equatable {
             candidate.season == episode.season && (candidate.airDate.flatMap { Self.day($0) }.map { abs($0 - aired) <= 1 } ?? false)
         }
         return sameDay.count == 1 ? sameDay[0] : byNumber
+    }
+
+    /// TheTVDB's episodes numbered the way TMDB (and so Jellyfin with TMDB as episode source) numbers them.
+    /// Each episode is found by its title, else by its air date, else by its number; the ID stays TheTVDB's.
+    /// Episodes TMDB doesn't know keep TheTVDB's numbers.
+    public func relabel(_ list: [EpisodeInfo]) -> [EpisodeInfo] {
+        guard !episodes.isEmpty else { return list }
+        var used = Set<String>()
+        func key(_ e: TMDBEpisode) -> String { "\(e.season)x\(e.number)" }
+        // Same-day TheTVDB episodes, in order, to pair them with same-day TMDB episodes in order.
+        var tvdbByDay: [Int: [EpisodeInfo]] = [:]
+        for info in list { if let day = info.aired.flatMap({ Self.day($0) }) { tvdbByDay[day, default: []].append(info) } }
+        func byTitle(_ info: EpisodeInfo) -> TMDBEpisode? {
+            let special = info.season == 0
+            let title = info.name.map(CreditMatcher.normalize) ?? ""
+            guard title.count >= 4 else { return nil }
+            let named = episodes.filter { ($0.season == 0) == special && !used.contains(key($0))
+                && ($0.name.map(CreditMatcher.normalize) ?? "") == title }
+            if named.count == 1 { return named[0] }
+            return named.first { $0.season == info.season && $0.number == info.number }
+        }
+        func match(_ info: EpisodeInfo) -> TMDBEpisode? {
+            let special = info.season == 0
+            let pool = episodes.filter { ($0.season == 0) == special && !used.contains(key($0)) }
+            let byNumber = pool.first { $0.season == info.season && $0.number == info.number }
+            guard let day = info.aired.flatMap({ Self.day($0) }) else { return byNumber }
+            if let byNumber, let date = byNumber.airDate.flatMap({ Self.day($0) }), abs(date - day) <= 1 { return byNumber }
+            let sameDay = pool.filter { $0.airDate.flatMap { Self.day($0) }.map { abs($0 - day) <= 1 } ?? false }
+                .sorted { ($0.season, $0.number) < ($1.season, $1.number) }
+            if sameDay.count == 1 { return sameDay[0] }
+            let siblings = (tvdbByDay[day] ?? []).filter { ($0.season == 0) == special }.sorted { ($0.season, $0.number) < ($1.season, $1.number) }
+            if sameDay.count > 1, let index = siblings.firstIndex(where: { $0.id == info.id }), index < sameDay.count {
+                return sameDay[index]
+            }
+            return byNumber
+        }
+        // Regular episodes first in TheTVDB order, so a title match claims its TMDB episode before a fallback does.
+        var result: [Int: EpisodeInfo] = [:]
+        let ordered = list.sorted { ($0.season == 0 ? 1 : 0, $0.season, $0.number) < ($1.season == 0 ? 1 : 0, $1.season, $1.number) }
+        // First the episodes whose title TMDB has too, then the rest by date and number.
+        for info in ordered {
+            guard let tmdb = byTitle(info) else { continue }
+            used.insert(key(tmdb))
+            var copy = info
+            copy.season = tmdb.season
+            copy.number = tmdb.number
+            result[info.id] = copy
+        }
+        for info in ordered where result[info.id] == nil {
+            var copy = info
+            if let tmdb = match(info) {
+                used.insert(key(tmdb))
+                copy.season = tmdb.season
+                copy.number = tmdb.number
+            }
+            result[info.id] = copy
+        }
+        return list.map { result[$0.id] ?? $0 }
     }
 
     /// "2018-10-04" → days since 1970, or nil.
@@ -95,7 +155,13 @@ extension TMDBClient: EpisodeDetailsSource {
         let found: FindResult = try await get("find/\(tvdbID)", query: [URLQueryItem(name: "external_source", value: "tvdb_id")])
         guard let tvID = found.tv_results.first?.id else { return TMDBSeries() }
         var result = TMDBSeries(tvID: tvID)
-        for season in Set(seasons).sorted() {
+        var wanted = Set(seasons)
+        if wanted.isEmpty {
+            // All seasons, specials included.
+            let details: SeriesDetails = try await get("tv/\(tvID)", query: [])
+            wanted = Set((details.seasons ?? []).compactMap(\.season_number))
+        }
+        for season in wanted.sorted() {
             guard let details: SeasonDetails = try? await get("tv/\(tvID)/season/\(season)", query: []) else { continue }
             result.episodes += details.tmdbEpisodes
         }
@@ -112,6 +178,11 @@ extension TMDBClient: EpisodeDetailsSource {
         var tv_results: [TV]
     }
 
+    struct SeriesDetails: Decodable {
+        struct Season: Decodable { var season_number: Int? }
+        var seasons: [Season]?
+    }
+
     struct SeasonDetails: Decodable {
         struct Person: Decodable {
             var name: String?
@@ -124,6 +195,7 @@ extension TMDBClient: EpisodeDetailsSource {
             var air_date: String?
             var crew: [Person]?
             var guest_stars: [Person]?
+            var name: String?
         }
         var episodes: [Episode]?
 
@@ -138,7 +210,8 @@ extension TMDBClient: EpisodeDetailsSource {
                                    airDate: episode.air_date?.nilIfBlank,
                                    writers: names(["Writer", "Teleplay", "Screenplay", "Story"]),
                                    directors: names(["Director"]),
-                                   guests: (episode.guest_stars ?? []).compactMap(\.name))
+                                   guests: (episode.guest_stars ?? []).compactMap(\.name),
+                                   name: episode.name?.nilIfBlank)
             }
         }
     }

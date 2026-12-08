@@ -32,7 +32,7 @@ struct DetailView: View {
                     LabeledContent("Title index", value: item.label.titleIndex.map(String.init) ?? "–")
                     if let classification = item.classification {
                         LabeledContent("Type", value: "\(classification.kind.rawValue) (\(Int(classification.confidence * 100)) %)")
-                        ForEach(classification.reasons, id: \.self) { reason in
+                        ForEach(Array(classification.reasons.enumerated()), id: \.offset) { _, reason in
                             Text(reason).foregroundStyle(.secondary)
                         }
                     }
@@ -165,7 +165,7 @@ private struct EpisodeMatchSection: View {
                     }
                 }
             }
-            ForEach(proposal?.notes ?? [], id: \.self) { note in
+            ForEach(Array((proposal?.notes ?? []).enumerated()), id: \.offset) { _, note in
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }
             if let names = group?.creditNames[item.url.path], !names.isEmpty {

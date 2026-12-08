@@ -43,11 +43,17 @@ struct SettingsView: View {
                     }
                 }
                 Section {
+                    Picker("Episode numbers from", selection: $settings.numberByTMDB) {
+                        Text("TheTVDB").tag(false)
+                        Text("TMDB").tag(true)
+                    }
+                    .pickerStyle(.segmented)
                     Picker("Episode order", selection: $settings.episodeOrder) {
                         ForEach(EpisodeOrder.allCases) { order in
                             Text(order.title).tag(order)
                         }
                     }
+                    .disabled(settings.numberByTMDB && !settings.tmdbKey.isEmpty)
                     TextField("Test only this series (optional)", text: $settings.benchmarkSeries, prompt: Text("e.g. Futurama"))
                     Toggle("Read credits and compare frames with episode stills", isOn: $settings.compareStills)
                     if !settings.seriesChoices.isEmpty {
@@ -61,7 +67,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Series")
                 } footer: {
-                    Text("Automatic looks at episode files already in your library and uses the numbering they follow (aired or DVD); otherwise pick the order you use in Jellyfin (Edit Metadata → Display Order). Comparing stills needs ffmpeg and takes about a minute per season.")
+                    Text("Use the same source as Jellyfin's first episode metadata downloader. With TheTVDB, the episode order applies: Automatic looks at episode files already in your library and uses the numbering they follow (aired or DVD); otherwise pick the order you use in Jellyfin (Edit Metadata → Display Order). Comparing stills needs ffmpeg and takes about a minute per season.")
                 }
                 Section {
                     TextField("ffprobe path", text: $settings.ffprobePath, prompt: Text("Automatic"))

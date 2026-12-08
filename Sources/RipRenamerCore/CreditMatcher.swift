@@ -60,8 +60,15 @@ public enum CreditMatcher {
         for text in texts {
             for name in Set(foundNames(text: text, credits: credits).map(normalize)) { counts[name, default: 0] += 1 }
         }
+        // How many candidate episodes credit each name: a name read in more files than that can't be episode-specific.
+        var credited: [String: Int] = [:]
+        for credit in credits.values {
+            for name in Set((credit.writers + credit.directors + credit.guests).map(normalize)) { credited[name, default: 0] += 1 }
+        }
         let needed = max(3, Int((Double(texts.count) * 0.4).rounded(.up)))
-        return Set(counts.filter { $0.value >= needed }.keys)
+        return Set(counts.filter { name, files in
+            files >= needed || (files >= 3 && files > (credited[name] ?? 0) + 1)
+        }.keys)
     }
 
     /// Turns scores into evidence for the assigner. Nil when the text found nothing useful.

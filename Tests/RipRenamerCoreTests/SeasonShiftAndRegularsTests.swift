@@ -54,3 +54,23 @@ import Testing
         #expect((result["f"]?.confidence ?? 1) <= 0.5)
     }
 }
+
+@Suite struct TMDBRelabelTests {
+    @Test func specialsByTitleAndSeasonsByDate() {
+        let tvdb = [EpisodeInfo(id: 1, season: 0, number: 1, name: "Everybody Loves Hypnotoad", aired: "2007-11-27"),
+                    EpisodeInfo(id: 2, season: 0, number: 2, name: "Bender's Big Score", aired: "2007-11-27"),
+                    EpisodeInfo(id: 3, season: 6, number: 1, name: "Rebirth", aired: "2010-06-24"),
+                    EpisodeInfo(id: 4, season: 6, number: 2, name: "In-A-Gadda-Da-Leela", aired: "2010-06-24"),
+                    EpisodeInfo(id: 5, season: 6, number: 3, name: "Attack of the Killer App", aired: "2010-07-01")]
+        let tmdb = TMDBSeries(tvID: 1, episodes: [
+            TMDBEpisode(season: 0, number: 1, airDate: "2007-11-27", name: "Bender's Big Score"),
+            TMDBEpisode(season: 5, number: 1, airDate: "2010-06-24"),
+            TMDBEpisode(season: 5, number: 2, airDate: "2010-06-24"),
+            TMDBEpisode(season: 5, number: 3, airDate: "2010-07-01")])
+        let result = Dictionary(uniqueKeysWithValues: tmdb.relabel(tvdb).map { ($0.id, "\($0.season)x\($0.number)") })
+        #expect(result[2] == "0x1")
+        #expect(result[3] == "5x1")
+        #expect(result[4] == "5x2")
+        #expect(result[5] == "5x3")
+    }
+}

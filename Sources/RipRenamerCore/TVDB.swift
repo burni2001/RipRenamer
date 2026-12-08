@@ -288,7 +288,15 @@ public actor TVDBClient: SeriesDatabase {
             guard let tvdbID, let id = Int(tvdbID), let name else { return nil }
             let others = Array((translations ?? [:]).values) + (aliases ?? [])
             // TheTVDB tells same-named series apart with "(2005)" in the name; keep that year, not in the name.
-            let (plain, nameYear) = SeriesMatcher.splitYear(name)
+            // A name without Latin letters (e.g. Japanese) would be stripped to nothing in file names:
+            // use the English translation or the first Latin alias instead.
+            let hasLatin: (String) -> Bool = { $0.range(of: "[A-Za-z]{2}", options: .regularExpression) != nil }
+            var displayName = name
+            if !hasLatin(name) {
+                displayName = [translations?["eng"]].compactMap { $0 }.first(where: hasLatin)
+                    ?? (aliases ?? []).first(where: hasLatin) ?? name
+            }
+            let (plain, nameYear) = SeriesMatcher.splitYear(displayName)
             return SeriesCandidate(id: id, name: plain, year: nameYear ?? year.flatMap { Int($0.prefix(4)) }, aliases: others,
                                    imageURL: TVDBClient.artworkURL(imageURL), network: network?.nilIfBlank,
                                    overview: (overviews?["deu"] ?? overviews?["eng"] ?? overview)?.nilIfBlank,
