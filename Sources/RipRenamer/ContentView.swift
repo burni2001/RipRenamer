@@ -36,7 +36,8 @@ struct ContentView: View {
         }
         .navigationSubtitle(model.lastScannedFolder ?? settings.inboxFolder)
         .confirmationDialog(applyTitle, isPresented: $confirmApply) {
-            Button("Rename \(model.plannedOperations.count) Files") {
+            Button(settings.moveToLibrary ? "Move \(model.plannedOperations.count) Files to Library"
+                                          : "Rename \(model.plannedOperations.count) Files") {
                 Task { await model.apply(settings: settings) }
             }
             .disabled(!model.problems.isEmpty)
@@ -52,7 +53,9 @@ struct ContentView: View {
     }
 
     private var applyTitle: String {
-        model.problems.isEmpty ? "Rename the checked files?" : "Some renames can't be done"
+        model.problems.isEmpty
+            ? (settings.moveToLibrary ? "Rename the checked files and move them into the library?" : "Rename the checked files?")
+            : "Some renames can't be done"
     }
 
     private var applyMessage: String {
@@ -64,7 +67,7 @@ struct ContentView: View {
             "\($0.source.lastPathComponent)\n→ \($0.destination.lastPathComponent)"
         }
         let more = model.plannedOperations.count > 8 ? "\n…" : ""
-        return lines.joined(separator: "\n\n") + more + "\n\nFiles stay on this volume. You can undo the whole run."
+        return lines.joined(separator: "\n\n") + more + "\n\n" + model.applySummary()
     }
 
     private var table: some View {
@@ -119,6 +122,17 @@ struct ContentView: View {
             }
             .width(min: 120, ideal: 220)
             .customizationID("notes")
+            TableColumn("Destination") { (item: ScanItem) in
+                if let text = model.destinationText(for: item) {
+                    Text(text)
+                        .foregroundStyle(model.destinationIsProblem(for: item) ? Color.red : Color.secondary)
+                        .help(model.placement(for: item)?.folder.path ?? text)
+                } else {
+                    Text("")
+                }
+            }
+            .width(min: 140, ideal: 260)
+            .customizationID("destination")
             TableColumn("Disc Label") { (item: ScanItem) in Text(Format.label(item.label)) }
                 .width(min: 140, ideal: 200)
                 .customizationID("label")
@@ -130,6 +144,7 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            model.settingsRef = settings
             if let data = columnLayoutJSON.data(using: .utf8),
                let saved = try? JSONDecoder().decode(TableColumnCustomization<ScanItem>.self, from: data) {
                 columnCustomization = saved
@@ -196,8 +211,16 @@ struct ContentView: View {
             } label: {
                 Label("Apply", systemImage: "checkmark.circle")
             }
-            .disabled(model.plannedOperations.isEmpty || model.isScanning)
-            .help("Rename the checked files")
+            .disabled(model.plannedOperations.isEmpty || model.isScanning || model.isApplying)
+            .help(settings.moveToLibrary ? "Rename the checked files and move them into the library" : "Rename the checked files")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Picker("Apply mode", selection: Bindable(settings).moveToLibrary) {
+                Text("Rename only").tag(false)
+                Text("Rename and move to library").tag(true)
+            }
+            .pickerStyle(.menu)
+            .help("What Apply does")
         }
         ToolbarItem(placement: .primaryAction) {
             Button {
@@ -205,7 +228,7 @@ struct ContentView: View {
             } label: {
                 Label("Undo", systemImage: "arrow.uturn.backward")
             }
-            .disabled(!model.canUndo || model.isScanning)
+            .disabled(!model.canUndo || model.isScanning || model.isApplying)
             .help("Undo the last rename run")
         }
         ToolbarItem(placement: .primaryAction) {
@@ -310,7 +333,16 @@ private struct StatusBar: View {
 
     var body: some View {
         HStack {
-            if model.isMatching {
+            if let copy = model.transferProgress {
+                ProgressView(value: copy.fraction)
+                    .frame(width: 160)
+                let f = ByteCountFormatter()
+                Text("Copying \(copy.file) – \(f.string(fromByteCount: copy.bytesDone)) of \(f.string(fromByteCount: copy.bytesTotal))")
+                    .lineLimit(1).truncationMode(.middle)
+            } else if model.isApplying {
+                ProgressView().controlSize(.small)
+                Text("Moving files…")
+            } else if model.isMatching {
                 ProgressView(value: Double(model.progress.done),
                              total: Double(max(model.progress.total, 1)))
                     .frame(width: 160)

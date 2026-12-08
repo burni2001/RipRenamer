@@ -23,6 +23,10 @@ final class AppSettings {
     /// Episode order found per series (TheTVDB ID as text → "default" or "dvd").
     var seriesOrders: [String: String] { didSet { defaults.set(seriesOrders, forKey: Keys.seriesOrders) } }
 
+    /// Apply moves renamed files into the library (otherwise they are only renamed where they are).
+    var moveToLibrary: Bool { didSet { defaults.set(moveToLibrary, forKey: Keys.moveToLibrary) } }
+    /// Series root that gets new series folders. Empty: the root with the most free space.
+    var newSeriesRoot: String { didSet { defaults.set(newSeriesRoot, forKey: Keys.newSeriesRoot) } }
     /// Look for a new release at most once a day when the app starts.
     var autoCheckUpdates: Bool { didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoUpdates) } }
     var lastUpdateCheck: Date? { didSet { defaults.set(lastUpdateCheck, forKey: Keys.lastUpdateCheck) } }
@@ -47,6 +51,8 @@ final class AppSettings {
         seriesChoices = defaults.dictionary(forKey: Keys.seriesChoices) as? [String: Int] ?? [:]
         benchmarkSeries = defaults.string(forKey: Keys.benchmarkSeries) ?? ""
         seriesOrders = defaults.dictionary(forKey: Keys.seriesOrders) as? [String: String] ?? [:]
+        moveToLibrary = defaults.object(forKey: Keys.moveToLibrary) as? Bool ?? true
+        newSeriesRoot = defaults.string(forKey: Keys.newSeriesRoot) ?? ""
         autoCheckUpdates = defaults.object(forKey: Keys.autoUpdates) as? Bool ?? true
         lastUpdateCheck = defaults.object(forKey: Keys.lastUpdateCheck) as? Date
         tmdbKey = Keychain.load(account: Keys.tmdbAccount) ?? ""
@@ -64,6 +70,8 @@ final class AppSettings {
         static let seriesChoices = "seriesChoices"
         static let seriesOrders = "seriesOrders"
         static let benchmarkSeries = "benchmarkSeries"
+        static let moveToLibrary = "moveToLibrary"
+        static let newSeriesRoot = "newSeriesRoot"
         static let autoUpdates = "autoCheckUpdates"
         static let lastUpdateCheck = "lastUpdateCheck"
         static let tmdbAccount = "tmdb-api-key"

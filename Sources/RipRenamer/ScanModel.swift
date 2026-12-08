@@ -132,6 +132,13 @@ final class ScanModel {
     let stillCache = StillCache()
     var lastScannedFolder: String?
     var canUndo = false
+    /// Set while Apply or Undo copies files between volumes.
+    var transferProgress: TransferProgress?
+    var isApplying = false
+    /// Read for library placement; set by the main view.
+    @ObservationIgnored var settingsRef: AppSettings?
+    @ObservationIgnored private var placerCache: (key: String, placer: LibraryPlacer)?
+    @ObservationIgnored private var placementCache: [URL: (name: String, placement: Placement)] = [:]
 
     let renamer = Renamer(journalFolder: Renamer.defaultJournalFolder())
     let nameBuilder = SceneNameBuilder()
@@ -144,6 +151,7 @@ final class ScanModel {
 
     func scan(settings: AppSettings, folder: String? = nil) async {
         guard !isScanning else { return }
+        invalidatePlacements()
         let path = folder ?? lastScannedFolder ?? settings.inboxFolder
         errorMessage = nil
 
@@ -795,14 +803,104 @@ final class ScanModel {
                                      edition: proposal.edition, quality: quality)
     }
 
+    // MARK: - Library placement
+
+    func invalidatePlacements() {
+        placerCache = nil
+        placementCache = [:]
+    }
+
+    private func placer(for settings: AppSettings) -> LibraryPlacer {
+        let key = ([settings.newSeriesRoot] + settings.seriesFolders + settings.movieFolders).joined(separator: "|")
+        if let cache = placerCache, cache.key == key { return cache.placer }
+        let placer = LibraryPlacer(
+            seriesRoots: settings.seriesFolders.map { URL(fileURLWithPath: $0) },
+            movieRoot: settings.movieFolders.first.map { URL(fileURLWithPath: $0) },
+            newSeriesRoot: settings.newSeriesRoot.isEmpty ? nil : URL(fileURLWithPath: settings.newSeriesRoot))
+        placerCache = (key, placer)
+        placementCache = [:]
+        return placer
+    }
+
+    /// Where the file goes in the library; nil when files are only renamed in place or nothing is matched.
+    func placement(for item: ScanItem) -> Placement? {
+        guard let settings = settingsRef, settings.moveToLibrary, let name = newName(for: item) else { return nil }
+        let placer = placer(for: settings)
+        if let cached = placementCache[item.url], cached.name == name { return cached.placement }
+        let placement: Placement
+        if episodeProposals[item.url] != nil {
+            guard let proposal = episodeProposals[item.url], let group = seriesGroups[proposal.groupKey],
+                  let series = group.selected, let episode = episode(for: item) else { return nil }
+            placement = placer.placeEpisode(file: item.url, name: name, series: series.name, year: series.year,
+                                            tvdbID: series.id, season: episode.season)
+        } else {
+            guard let movie = proposals[item.url]?.selected else { return nil }
+            placement = placer.placeMovie(file: item.url, name: name,
+                                          folderName: nameBuilder.movieFolder(name: name, tmdbID: movie.id))
+        }
+        placementCache[item.url] = (name, placement)
+        return placement
+    }
+
+    /// True if a file of the placement would land on an existing file.
+    func hasConflict(_ placement: Placement) -> Bool {
+        placement.operations.contains {
+            $0.source.standardizedFileURL != $0.destination.standardizedFileURL
+                && FileManager.default.fileExists(atPath: $0.destination.path)
+        }
+    }
+
+    /// Short destination for the table: "<library folder>/<series>/<season>", "(new)" if it gets created.
+    func destinationText(for item: ScanItem) -> String? {
+        guard let settings = settingsRef, settings.moveToLibrary, newName(for: item) != nil else { return nil }
+        guard let placement = placement(for: item) else { return nil }
+        if let problem = placement.problem { return problem }
+        let roots = settings.seriesFolders + settings.movieFolders
+        var path = placement.folder.path
+        if let root = roots.first(where: { path.hasPrefix($0 + "/") }) {
+            path = URL(fileURLWithPath: root).lastPathComponent + String(path.dropFirst(root.count))
+        }
+        return path + (placement.newFolders.isEmpty ? "" : " (new)")
+    }
+
+    func destinationIsProblem(for item: ScanItem) -> Bool {
+        guard let placement = placement(for: item) else { return false }
+        return placement.problem != nil || hasConflict(placement)
+    }
+
+    /// Text for the confirmation dialog: what moves where, how much gets copied.
+    func applySummary() -> String {
+        let operations = plannedOperations
+        var lines: [String] = []
+        if settingsRef?.moveToLibrary == true {
+            let placements = items.filter(isIncluded).compactMap(placement(for:))
+            let created = Set(placements.compactMap { $0.newFolders.first?.lastPathComponent })
+            if !created.isEmpty { lines.append("New folders: " + created.sorted().prefix(5).joined(separator: ", ")) }
+            let volumes = Renamer.bytesToCopy(operations)
+            if volumes.isEmpty {
+                lines.append("Files stay on their volume and are moved instantly.")
+            } else {
+                let f = ByteCountFormatter()
+                let list = volumes.sorted { $0.key < $1.key }.map { "\($0.key) (\(f.string(fromByteCount: $0.value)))" }
+                lines.append("Copied, checked and then removed from the inbox: " + list.joined(separator: ", "))
+            }
+        } else {
+            lines.append("Files stay in their folder.")
+        }
+        lines.append("You can undo the whole run.")
+        return lines.joined(separator: "\n")
+    }
+
     func operations(for item: ScanItem) -> [RenameOperation] {
         guard let name = newName(for: item) else { return [] }
+        if settingsRef?.moveToLibrary == true {
+            return placement(for: item)?.operations ?? []
+        }
         if episodeProposals[item.url] != nil {
-            // Episodes are renamed where they are; sorting into series folders follows in phase 4.
             return FilePlanner.operations(for: item.url, name: name, in: item.url.deletingLastPathComponent())
         }
         guard let movie = proposals[item.url]?.selected else { return [] }
-        // Movies get their own folder in the scanned folder; moving into the library follows in phase 4.
+        // Without library moves, movies get their own folder in the scanned folder.
         let root = URL(fileURLWithPath: lastScannedFolder ?? item.url.deletingLastPathComponent().path)
         return MoviePlanner.operations(for: item.url, name: name,
                                        folderName: nameBuilder.movieFolder(name: name, tmdbID: movie.id),
@@ -814,32 +912,64 @@ final class ScanModel {
         return items.filter(isIncluded).flatMap(operations(for:))
     }
 
-    var problems: [RenameProblem] { Renamer.validate(plannedOperations) }
+    var problems: [RenameProblem] {
+        var result = Renamer.validate(plannedOperations)
+        if settingsRef?.moveToLibrary == true, benchmark == nil {
+            for item in items.filter(isIncluded) {
+                if let text = placement(for: item)?.problem { result.append(.placement("\(item.url.lastPathComponent): \(text)")) }
+            }
+        }
+        return result
+    }
 
     // MARK: - Apply / Undo
 
     func apply(settings: AppSettings) async {
         let operations = plannedOperations
-        guard !operations.isEmpty else { return }
-        do {
-            let journal = try renamer.apply(operations)
-            infoMessage = "Renamed \(journal.done.count) files. Undo is available."
-        } catch {
+        guard !operations.isEmpty, !isApplying else { return }
+        isApplying = true
+        let renamer = self.renamer
+        let report: @Sendable (TransferProgress) -> Void = { [self] progress in
+            Task { @MainActor in self.transferProgress = progress }
+        }
+        let result: Result<RenameJournal, Error> = await Task.detached {
+            do {
+                return .success(try renamer.apply(operations, progress: report))
+            } catch { return .failure(error) }
+        }.value
+        transferProgress = nil
+        isApplying = false
+        switch result {
+        case let .success(journal):
+            infoMessage = (settings.moveToLibrary ? "Moved " : "Renamed ") + "\(journal.done.count) files. Undo is available."
+        case let .failure(error):
             errorMessage = error.localizedDescription
         }
         canUndo = renamer.lastUndoable() != nil
+        invalidatePlacements()
         await scan(settings: settings)
     }
 
     func undoLast(settings: AppSettings) async {
-        guard let journal = renamer.lastUndoable() else { return }
-        do {
-            try renamer.undo(journal)
-            infoMessage = "Restored \(journal.done.count) files to their old names."
-        } catch {
-            errorMessage = error.localizedDescription
+        guard let journal = renamer.lastUndoable(), !isApplying else { return }
+        isApplying = true
+        let renamer = self.renamer
+        let report: @Sendable (TransferProgress) -> Void = { [self] progress in
+            Task { @MainActor in self.transferProgress = progress }
+        }
+        let result: Result<RenameJournal, Error> = await Task.detached {
+            do {
+                return .success(try renamer.undo(journal, progress: report))
+            } catch { return .failure(error) }
+        }.value
+        transferProgress = nil
+        isApplying = false
+        switch result {
+        case .success: infoMessage = "Restored \(journal.done.count) files to their old places and names."
+        case let .failure(error): errorMessage = error.localizedDescription
         }
         canUndo = renamer.lastUndoable() != nil
+        invalidatePlacements()
         await scan(settings: settings)
     }
 }

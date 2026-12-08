@@ -15,6 +15,13 @@ struct SettingsView: View {
                 Section("Library") {
                     FolderList(title: "Movies", paths: $settings.movieFolders)
                     FolderList(title: "Series", paths: $settings.seriesFolders)
+                    Picker("New series go to", selection: $settings.newSeriesRoot) {
+                        Text("Folder with the most free space").tag("")
+                        ForEach(settings.seriesFolders, id: \.self) { Text($0).tag($0) }
+                    }
+                    Toggle("Move renamed files into the library", isOn: $settings.moveToLibrary)
+                    Text("Episodes go to the series folder and season folder that already exist, movies to the first Movies folder. Files are never overwritten.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             .formStyle(.grouped)
