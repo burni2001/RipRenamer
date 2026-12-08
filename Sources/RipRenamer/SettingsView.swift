@@ -76,6 +76,12 @@ struct SettingsView: View {
                 } header: {
                     Text("Tools")
                 }
+                Section {
+                    Toggle("Check for updates automatically", isOn: $settings.autoCheckUpdates)
+                    LabeledContent("Version", value: Updater.currentVersionText)
+                } header: {
+                    Text("Updates")
+                }
             }
             .formStyle(.grouped)
             .tabItem { Label("Services", systemImage: "network") }

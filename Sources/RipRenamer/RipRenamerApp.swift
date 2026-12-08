@@ -19,10 +19,12 @@ struct RipRenamerApp: App {
                 .environment(model)
                 .frame(minWidth: 1000, minHeight: 500)
                 .onAppear { NSApplication.shared.activate() }
+                .task { await Updater.checkAtLaunch(settings: settings) }
         }
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About Rip Renamer") { showAbout() }
+                Button("Check for Updates…") { Task { await Updater.check(settings: settings, manual: true) } }
             }
             CommandGroup(after: .pasteboard) {
                 Button("Copy Report of Unrecognized Files") { model.copyReport(scope: .needsAttention, settings: settings) }

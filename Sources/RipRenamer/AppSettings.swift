@@ -23,6 +23,10 @@ final class AppSettings {
     /// Episode order found per series (TheTVDB ID as text → "default" or "dvd").
     var seriesOrders: [String: String] { didSet { defaults.set(seriesOrders, forKey: Keys.seriesOrders) } }
 
+    /// Look for a new release at most once a day when the app starts.
+    var autoCheckUpdates: Bool { didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoUpdates) } }
+    var lastUpdateCheck: Date? { didSet { defaults.set(lastUpdateCheck, forKey: Keys.lastUpdateCheck) } }
+
     var tmdbKey: String {
         didSet { Keychain.save(tmdbKey, account: Keys.tmdbAccount) }
     }
@@ -43,6 +47,8 @@ final class AppSettings {
         seriesChoices = defaults.dictionary(forKey: Keys.seriesChoices) as? [String: Int] ?? [:]
         benchmarkSeries = defaults.string(forKey: Keys.benchmarkSeries) ?? ""
         seriesOrders = defaults.dictionary(forKey: Keys.seriesOrders) as? [String: String] ?? [:]
+        autoCheckUpdates = defaults.object(forKey: Keys.autoUpdates) as? Bool ?? true
+        lastUpdateCheck = defaults.object(forKey: Keys.lastUpdateCheck) as? Date
         tmdbKey = Keychain.load(account: Keys.tmdbAccount) ?? ""
         tvdbKey = Keychain.load(account: Keys.tvdbAccount) ?? ""
     }
@@ -58,6 +64,8 @@ final class AppSettings {
         static let seriesChoices = "seriesChoices"
         static let seriesOrders = "seriesOrders"
         static let benchmarkSeries = "benchmarkSeries"
+        static let autoUpdates = "autoCheckUpdates"
+        static let lastUpdateCheck = "lastUpdateCheck"
         static let tmdbAccount = "tmdb-api-key"
         static let tvdbAccount = "tvdb-api-key"
     }
