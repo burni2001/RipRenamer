@@ -7,8 +7,6 @@ struct ContentView: View {
     @Environment(ScanModel.self) private var model
     @State private var selection: ScanItem.ID?
     @State private var showInspector = true
-    @State private var showModeMenu = false
-    @State private var showReportMenu = false
     /// Column order, visibility and widths as JSON, readable with `defaults read`.
     @AppStorage("tableColumnLayout") private var columnLayoutJSON = ""
     @State private var columnCustomization = TableColumnCustomization<ScanItem>()
@@ -25,9 +23,16 @@ struct ContentView: View {
             table
             StatusBar()
         }
-        .inspector(isPresented: $showInspector) {
-            DetailView(item: model.items.first { $0.id == selection })
-                .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
+        .overlay(alignment: .trailing) {
+            if showInspector {
+                DetailView(item: model.items.first { $0.id == selection })
+                    .scrollContentBackground(.hidden)
+                    .frame(width: 340)
+                    .frame(maxHeight: .infinity)
+                    .modifier(GlassPanel())
+                    .padding(12)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
         .toolbar { toolbar }
         .dropDestination(for: URL.self) { urls, _ in
@@ -36,7 +41,6 @@ struct ContentView: View {
             Task { await model.scan(settings: settings, folder: folder.path) }
             return true
         }
-        .navigationSubtitle(model.lastScannedFolder ?? settings.inboxFolder)
         .confirmationDialog(applyTitle, isPresented: $confirmApply) {
             Button(settings.moveToLibrary ? "Move \(model.plannedOperations.count) Files to Library"
                                           : "Rename \(model.plannedOperations.count) Files") {
@@ -195,36 +199,28 @@ struct ContentView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        if #available(macOS 26, *) {
-            ToolbarItem(placement: .principal) { toolbarTiles }
-                .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .principal) { toolbarTiles }
-        }
-        ToolbarItem(placement: .primaryAction) {
+        ToolbarItemGroup(placement: .primaryAction) {
             Button {
-                showInspector.toggle()
+                chooseFolder()
             } label: {
-                Label("Details", systemImage: "sidebar.right")
+                ActionIcon(title: "Folder", icon: "folder")
             }
-            .help("Show or hide the details panel")
-        }
-    }
+            .help("Scan a different folder")
 
-    private var toolbarTiles: some View {
-        HStack(spacing: 8) {
             Button {
                 Task { await model.scan(settings: settings) }
             } label: {
-                ActionLabel(title: "Scan", icon: "arrow.clockwise", tint: .accentColor)
+                ActionIcon(title: "Scan", icon: "arrow.clockwise")
             }
             .disabled(model.isScanning)
             .help(model.isScanning ? "A scan is running" : "Scan the inbox folder (⌘R)")
-
+        }
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+        ToolbarItemGroup(placement: .primaryAction) {
             Button {
                 Task { await model.matchAll(settings: settings) }
             } label: {
-                ActionLabel(title: "Match", icon: "wand.and.stars", tint: .accentColor)
+                ActionIcon(title: "Match", icon: "wand.and.stars")
             }
             .disabled(model.isMatching || model.isScanning || !model.hasMatchableItems)
             .help(model.isMatching ? "Matching is running"
@@ -232,72 +228,61 @@ struct ContentView: View {
                   ? "Look up movies on TMDB and episodes on TheTVDB"
                   : "Scan a folder with movies or episodes first. Right-click a file to set its type.")
 
-            Button {
-                confirmApply = true
-            } label: {
-                ActionLabel(title: settings.moveToLibrary ? "Move" : "Rename", icon: "checkmark.circle.fill", tint: .white)
-            }
-            .tint(applyDisabledReason == nil ? Color.green : nil)
-            .disabled(applyDisabledReason != nil)
-            .help(applyDisabledReason ?? (settings.moveToLibrary
-                  ? "Rename the checked files and move them into the library"
-                  : "Rename the checked files"))
-
-            Button {
-                showModeMenu = true
-            } label: {
-                ActionLabel(title: "Mode", icon: "slider.horizontal.3", tint: .accentColor)
-            }
-            .popover(isPresented: $showModeMenu, arrowEdge: .bottom) {
+            Menu {
                 Picker("Apply mode", selection: Bindable(settings).moveToLibrary) {
                     Text("Rename only").tag(false)
                     Text("Rename and move to library").tag(true)
                 }
-                .pickerStyle(.radioGroup)
-                .labelsHidden()
-                .padding(12)
+                .pickerStyle(.inline)
+            } label: {
+                ActionIcon(title: "Mode", icon: "slider.horizontal.3")
             }
             .help("What Apply does: rename only, or rename and move into the library")
-
+        }
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+        ToolbarItemGroup(placement: .primaryAction) {
             Button {
                 Task { await model.undoLast(settings: settings) }
             } label: {
-                ActionLabel(title: "Undo", icon: "arrow.uturn.backward", tint: .accentColor)
+                ActionIcon(title: "Undo", icon: "arrow.uturn.backward")
             }
             .disabled(!model.canUndo || model.isScanning || model.isApplying)
             .help(model.canUndo ? "Undo the last rename run" : "Nothing to undo")
 
-            Button {
-                showReportMenu = true
+            Menu {
+                Button("Copy Report of Unrecognized Files") { model.copyReport(scope: .needsAttention, settings: settings) }
+                Button("Copy Report of All Files") { model.copyReport(scope: .everything, settings: settings) }
             } label: {
-                ActionLabel(title: "Report", icon: "doc.on.clipboard", tint: .accentColor)
-            }
-            .popover(isPresented: $showReportMenu, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Button("Copy Report of Unrecognized Files") {
-                        showReportMenu = false
-                        model.copyReport(scope: .needsAttention, settings: settings)
-                    }
-                    Button("Copy Report of All Files") {
-                        showReportMenu = false
-                        model.copyReport(scope: .everything, settings: settings)
-                    }
-                }
-                .buttonStyle(.link)
-                .padding(12)
+                ActionIcon(title: "Report", icon: "doc.on.clipboard")
+            } primaryAction: {
+                model.copyReport(scope: .needsAttention, settings: settings)
             }
             .disabled(model.items.isEmpty)
             .help(model.items.isEmpty ? "Scan a folder first"
                   : "Copy a text report of the files that weren't recognized, to paste into the chat")
-
-            Button {
-                chooseFolder()
-            } label: {
-                ActionLabel(title: "Folder", icon: "folder", tint: .accentColor)
-            }
-            .help("Scan a different folder")
         }
-        .modifier(TileStyle(prominent: false))
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                confirmApply = true
+            } label: {
+                ActionIcon(title: settings.moveToLibrary ? "Move" : "Rename", icon: "checkmark.circle.fill")
+            }
+            .modifier(ProminentGlass())
+            .disabled(applyDisabledReason != nil)
+            .help(applyDisabledReason ?? (settings.moveToLibrary
+                  ? "Rename the checked files and move them into the library"
+                  : "Rename the checked files"))
+        }
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                withAnimation { showInspector.toggle() }
+            } label: {
+                ActionIcon(title: "Details", icon: "sidebar.right")
+            }
+            .help("Show or hide the details panel")
+        }
     }
 
     private func chooseFolder() {
@@ -312,36 +297,36 @@ struct ContentView: View {
     }
 }
 
-/// Toolbar tile content: icon over title, same size and type for every action.
-private struct ActionLabel: View {
+/// Icon-only toolbar label; the title shows as the tooltip text and for VoiceOver.
+private struct ActionIcon: View {
     let title: String
     let icon: String
-    let tint: Color
-    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        VStack(spacing: 2) {
-            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).frame(height: 18)
-            Text(title).font(.system(size: 11)).lineLimit(1)
-        }
-        .foregroundStyle(isEnabled ? tint : Color.secondary)
-        .opacity(isEnabled ? 1 : 0.35)
-        .frame(width: 60, height: 32)
+        Label(title, systemImage: icon).labelStyle(.iconOnly)
     }
 }
 
-/// Liquid Glass on macOS 26+, plain bordered buttons before. The main action is prominent green.
-private struct TileStyle: ViewModifier {
-    let prominent: Bool
-
+/// Main toolbar action: tinted prominent Liquid Glass (prominent bordered before macOS 26).
+private struct ProminentGlass: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(macOS 26, *) {
-            if prominent { content.buttonStyle(.glassProminent).tint(.green) }
-            else { content.buttonStyle(.glass) }
+            content.buttonStyle(.glassProminent).tint(.green)
         } else {
-            if prominent { content.buttonStyle(.borderedProminent).tint(.green) }
-            else { content.buttonStyle(.bordered) }
+            content.buttonStyle(.borderedProminent).tint(.green)
+        }
+    }
+}
+
+/// Floating Liquid Glass panel (material before macOS 26).
+private struct GlassPanel: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        if #available(macOS 26, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content.background(.regularMaterial, in: shape)
         }
     }
 }
@@ -404,6 +389,7 @@ private struct NewNameCell: View {
 
 private struct StatusBar: View {
     @Environment(ScanModel.self) private var model
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         HStack {
@@ -434,8 +420,15 @@ private struct StatusBar: View {
                 Text(status)
             }
             Spacer()
-            TheTVDBAttribution()
-                .font(.caption)
+            let folder = model.lastScannedFolder ?? settings.inboxFolder
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: folder)])
+            } label: {
+                Text(folder).lineLimit(1).truncationMode(.middle)
+            }
+            .buttonStyle(.plain)
+            .font(.caption)
+            .help("\(folder)\nClick to show in Finder")
         }
         .font(.callout)
         .foregroundStyle(.secondary)
