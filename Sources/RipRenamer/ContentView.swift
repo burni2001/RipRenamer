@@ -193,7 +193,24 @@ struct ContentView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .principal) {
+        if #available(macOS 26, *) {
+            ToolbarItem(placement: .principal) { toolbarTiles }
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .principal) { toolbarTiles }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                showInspector.toggle()
+            } label: {
+                Label("Details", systemImage: "sidebar.right")
+            }
+            .help("Show or hide the details panel")
+        }
+    }
+
+    private var toolbarTiles: some View {
+        HStack(spacing: 6) {
             Button {
                 Task { await model.scan(settings: settings) }
             } label: {
@@ -232,8 +249,9 @@ struct ContentView: View {
             } label: {
                 ActionLabel(title: "Mode", icon: "slider.horizontal.3", tint: .accentColor)
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
             .menuIndicator(.hidden)
+            .buttonStyle(ToolbarTileStyle())
             .fixedSize()
             .help("What Apply does: rename only, or rename and move into the library")
 
@@ -253,8 +271,9 @@ struct ContentView: View {
             } primaryAction: {
                 model.copyReport(scope: .needsAttention, settings: settings)
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
             .menuIndicator(.hidden)
+            .buttonStyle(ToolbarTileStyle())
             .fixedSize()
             .disabled(model.items.isEmpty)
             .help(model.items.isEmpty ? "Scan a folder first"
@@ -267,14 +286,7 @@ struct ContentView: View {
             }
             .help("Scan a different folder")
         }
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                showInspector.toggle()
-            } label: {
-                Label("Details", systemImage: "sidebar.right")
-            }
-            .help("Show or hide the details panel")
-        }
+        .buttonStyle(ToolbarTileStyle())
     }
 
     private func chooseFolder() {
@@ -289,7 +301,7 @@ struct ContentView: View {
     }
 }
 
-/// Toolbar button label: icon over text, in color when usable and clearly dimmed when disabled.
+/// Toolbar tile content: icon over title, same size and type for every action.
 private struct ActionLabel: View {
     let title: String
     let icon: String
@@ -297,14 +309,35 @@ private struct ActionLabel: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        VStack(spacing: 2) {
-            Image(systemName: icon).font(.system(size: 17, weight: .semibold))
-            Text(title).font(.caption2)
+        VStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).frame(height: 20)
+            Text(title).font(.system(size: 11)).lineLimit(1)
         }
         .foregroundStyle(isEnabled ? tint : Color.secondary)
         .opacity(isEnabled ? 1 : 0.35)
-        .frame(minWidth: 48)
-        .contentShape(Rectangle())
+        .frame(width: 64, height: 44)
+    }
+}
+
+/// One shared rounded tile for every toolbar action: subtle fill, hover and pressed states, none when disabled.
+private struct ToolbarTileStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Tile(configuration: configuration)
+    }
+
+    private struct Tile: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var hovering = false
+
+        var body: some View {
+            let fill: Double = !isEnabled ? 0.05 : configuration.isPressed ? 0.20 : hovering ? 0.13 : 0.07
+            configuration.label
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(fill)))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(isEnabled ? 0.12 : 0.06), lineWidth: 0.5))
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .onHover { hovering = $0 }
+        }
     }
 }
 
