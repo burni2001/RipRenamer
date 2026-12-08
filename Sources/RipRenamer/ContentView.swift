@@ -22,7 +22,7 @@ struct ContentView: View {
                 Banner(text: message, style: .info) { model.infoMessage = nil }
             }
             table
-                .contentMargins(.trailing, showInspector ? 340 + 24 : 0, for: .scrollContent)
+                .padding(.trailing, showInspector ? 340 + 24 : 0)
                 .overlay(alignment: .trailing) {
                 if showInspector {
                     DetailView(item: model.items.first { $0.id == selection })
@@ -271,8 +271,8 @@ struct ContentView: View {
             } label: {
                 ActionIcon(title: settings.moveToLibrary ? "Move" : "Rename", icon: "checkmark.circle.fill")
             }
-            .modifier(ProminentGlass())
             .disabled(applyDisabledReason != nil)
+            .modifier(ProminentGlass(active: applyDisabledReason == nil))
             .help(applyDisabledReason ?? (settings.moveToLibrary
                   ? "Rename the checked files and move them into the library"
                   : "Rename the checked files"))
@@ -314,9 +314,13 @@ private struct ActionIcon: View {
 
 /// Main toolbar action: tinted prominent Liquid Glass (prominent bordered before macOS 26).
 private struct ProminentGlass: ViewModifier {
+    let active: Bool
+
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(macOS 26, *) {
+        if !active {
+            content
+        } else if #available(macOS 26, *) {
             content.buttonStyle(.glassProminent).tint(.green)
         } else {
             content.buttonStyle(.borderedProminent).tint(.green)
