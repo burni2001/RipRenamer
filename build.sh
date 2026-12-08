@@ -12,6 +12,10 @@ APP="build/RipRenamer.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/RipRenamer"
+# SwiftPM stamps the executable with SDK 15.0, which makes macOS 26+ run it in the old look (no Liquid
+# Glass). Stamp the real SDK version instead; the minimum OS stays 15.0.
+SDK="$(xcrun --sdk macosx --show-sdk-version)"
+vtool -set-build-version macos 15.0 "$SDK" -replace -output "$APP/Contents/MacOS/RipRenamer" "$APP/Contents/MacOS/RipRenamer"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 # The version comes from the VERSION file (one line, e.g. 0.2.0).
 VERSION="$(tr -d '[:space:]' < VERSION)"

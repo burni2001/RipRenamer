@@ -304,9 +304,11 @@ struct ContentView: View {
 private struct ActionIcon: View {
     let title: String
     let icon: String
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Label(title, systemImage: icon).labelStyle(.iconOnly)
+            .foregroundStyle(isEnabled ? Color.primary : Color.secondary)
     }
 }
 
