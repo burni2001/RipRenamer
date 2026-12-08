@@ -77,7 +77,11 @@ public enum CreditMatcher {
         guard sorted.count >= 2, let best = sorted.first, best >= 1 else { return nil }
         let similarity = scores.mapValues { $0 / best }
         // A clear lead over the runner-up, and enough points, make the text decisive.
-        let lead = (best - sorted[1]) / best
+        // Two episodes with the same points (a two-parter: same writer and director) still rule out all others,
+        // so the lead is measured against the first score below the tied pair.
+        var reference = sorted[1]
+        if sorted.count >= 3, sorted[1] >= best * 0.99, sorted[2] < best * 0.99 { reference = sorted[2] }
+        let lead = (best - reference) / best
         let strength = min(1, lead * 1.5) * min(1, best / 2)
         return ImageEvidence.FileEvidence(similarity: similarity, strength: strength)
     }

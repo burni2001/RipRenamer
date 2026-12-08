@@ -47,7 +47,18 @@ public enum EpisodeAssigner {
     public static let specialWindowDays: Double = 200
 
     public static func assign(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
-                              images rawImages: [String: ImageEvidence.FileEvidence] = [:]) -> [String: EpisodeAssignment] {
+                              images rawImages: [String: ImageEvidence.FileEvidence] = [:],
+                              outliers: [String: String] = [:]) -> [String: EpisodeAssignment] {
+        // Files that differ clearly from the rest of the batch (other audio languages) are likely extras:
+        // they get no episode, so they don't take one from a real episode.
+        if !outliers.isEmpty {
+            var result = assign(files: files.filter { outliers[$0.id] == nil }, season: season, episodes: episodes,
+                                images: rawImages.filter { outliers[$0.key] == nil })
+            for (id, reason) in outliers where files.contains(where: { $0.id == id }) {
+                result[id] = EpisodeAssignment(episode: nil, confidence: 0, notes: [reason], likelyExtra: true)
+            }
+            return result
+        }
         let images = removingHubs(rawImages)
         let first = assignPass(files: files, season: season, episodes: episodes, images: images, offset: 0)
         // Titles missing from the folder (moved away, ripped elsewhere) shift every disc position.
@@ -63,6 +74,9 @@ public enum EpisodeAssigner {
     public static func removingHubs(_ images: [String: ImageEvidence.FileEvidence]) -> [String: ImageEvidence.FileEvidence] {
         var tops: [Int: Int] = [:]
         for evidence in images.values {
+            // Weak evidence (frames of a dark scene, a near tie) lands on the same episode by chance: it makes no hub,
+            // and it must not tear down the clear evidence of another file.
+            guard evidence.strength >= 0.5 else { continue }
             guard let best = evidence.similarity.max(by: { $0.value < $1.value }), best.value >= 0.99 else { continue }
             tops[best.key, default: 0] += 1
         }

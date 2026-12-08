@@ -742,8 +742,12 @@ final class ScanModel {
                         duration: $0.info?.duration ?? 0)
         }
         let memberPaths = Set(members.map { $0.url.path })
+        let outliers = AudioOutlier.find(Dictionary(members.compactMap { item in
+                                                        item.info.flatMap { $0.audio.isEmpty ? nil : (item.url.path, $0.audio) } },
+                                                    uniquingKeysWith: { first, _ in first }))
         let result = EpisodeAssigner.assign(files: files, season: group.season, episodes: group.episodes,
-                                            images: group.evidence.filter { memberPaths.contains($0.key) })
+                                            images: group.evidence.filter { memberPaths.contains($0.key) },
+                                            outliers: outliers)
         for item in members {
             let assignment = result[item.url.path]
             var confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)
