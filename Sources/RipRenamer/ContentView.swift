@@ -7,6 +7,7 @@ struct ContentView: View {
     @Environment(ScanModel.self) private var model
     @State private var selection: ScanItem.ID?
     @State private var showInspector = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Column order, visibility and widths as JSON, readable with `defaults read`.
     @AppStorage("tableColumnLayout") private var columnLayoutJSON = ""
     @State private var columnCustomization = TableColumnCustomization<ScanItem>()
@@ -21,15 +22,17 @@ struct ContentView: View {
                 Banner(text: message, style: .info) { model.infoMessage = nil }
             }
             table
+                .contentMargins(.trailing, showInspector ? 340 + 24 : 0, for: .scrollContent)
                 .overlay(alignment: .trailing) {
                 if showInspector {
                     DetailView(item: model.items.first { $0.id == selection })
                         .scrollContentBackground(.hidden)
+                        .containerShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .frame(width: 340)
                         .frame(maxHeight: .infinity)
                         .modifier(GlassPanel())
                         .padding(12)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
             StatusBar()
@@ -277,7 +280,7 @@ struct ContentView: View {
         if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
         ToolbarItem(placement: .primaryAction) {
             Button {
-                withAnimation { showInspector.toggle() }
+                withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .default) { showInspector.toggle() }
             } label: {
                 ActionIcon(title: "Details", icon: "sidebar.right")
             }
