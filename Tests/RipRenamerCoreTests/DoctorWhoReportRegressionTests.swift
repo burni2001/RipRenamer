@@ -77,4 +77,24 @@ import Testing
         #expect(result["a"]?.episode == nil && result["a"]?.likelyExtra == true)
         #expect(result["b"]?.episode != nil)
     }
+
+    /// 0.3.7 report: disc 4 titles 2 and 3 both carry the credits of E07/E08. The length alone put the
+    /// earlier title on part 2; disc order puts it on part 1.
+    @Test func tiedFilesOfOneDiscFollowTheTitleOrder() {
+        let files = [file("d3t3", disc: 3, title: 3, minutes: 45.78), file("d4t1", disc: 4, title: 1, minutes: 46),
+                     file("d4t2", disc: 4, title: 2, minutes: 46.37), file("d4t3", disc: 4, title: 3, minutes: 45.55),
+                     file("d5t5", disc: 5, title: 5, minutes: 47)]
+        let tie = CreditMatcher.evidence([107: 2, 108: 2, 110: 0.5, 105: 0, 106: 0, 109: 0])!
+        let images: [String: ImageEvidence.FileEvidence] = [
+            "d3t3": ImageEvidence.FileEvidence(similarity: [105: 1, 109: 0, 110: 0], strength: 1),
+            "d4t1": ImageEvidence.FileEvidence(similarity: [109: 1, 110: 0, 107: 0], strength: 1),
+            "d4t2": tie, "d4t3": tie,
+            "d5t5": ImageEvidence.FileEvidence(similarity: [110: 1, 109: 0, 107: 0], strength: 1)]
+        let result = EpisodeAssigner.assign(files: files, season: 9, episodes: episodes, images: images)
+        #expect(result["d4t2"]?.episode?.id == 107)
+        #expect(result["d4t3"]?.episode?.id == 108)
+        #expect(result["d4t1"]?.episode?.id == 109) // stays on its own clear evidence
+        #expect(result["d3t3"]?.episode?.id == 105)
+        #expect(result["d5t5"]?.episode?.id == 110)
+    }
 }

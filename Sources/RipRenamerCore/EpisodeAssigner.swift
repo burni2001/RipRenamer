@@ -184,7 +184,21 @@ public enum EpisodeAssigner {
             }
         }
 
-        let assignment = Hungarian.maximize(scores)
+        var assignment = Hungarian.maximize(scores)
+        // Files of one disc that credits or frames tie on the same episodes (a two-parter) are in disc order:
+        // the lower title index gets the lower episode number. Length alone can swap the parts.
+        var tiedGroups: [String: [Int]] = [:]
+        for (fileIndex, file) in ordered.enumerated() {
+            guard let evidence = images[file.id], evidence.strength >= 0.5, assignment[fileIndex] != nil else { continue }
+            let top = evidence.similarity.filter { $0.value >= 0.99 && candidateIDs.contains($0.key) }.keys.sorted()
+            guard top.count >= 2 else { continue }
+            tiedGroups["\(file.disc ?? 1):\(top)", default: []].append(fileIndex)
+        }
+        for members in tiedGroups.values where members.count >= 2 {
+            let slots = members.compactMap { assignment[$0] }.sorted { (candidates[$0].season, candidates[$0].number) < (candidates[$1].season, candidates[$1].number) }
+            // ordered is sorted by disc and title index already.
+            for (member, slot) in zip(members.sorted(), slots) { assignment[member] = slot }
+        }
         let takenElsewhere = Set(assignment.compactMap { $0 })
         for (fileIndex, file) in ordered.enumerated() {
             guard let episodeIndex = assignment[fileIndex] else {
