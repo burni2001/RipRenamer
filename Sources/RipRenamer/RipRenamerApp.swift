@@ -37,7 +37,7 @@ struct RipRenamerApp: App {
                 }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
                 .disabled(model.isScanning || model.isMatching)
-                Button("Scan Inbox") { Task { await model.scan(settings: settings) } }
+                Button("Scan Inbox") { model.startScan(settings: settings) }
                     .keyboardShortcut("r")
                     .disabled(model.isScanning)
             }

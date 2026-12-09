@@ -43,7 +43,7 @@ struct ContentView: View {
         .dropDestination(for: URL.self) { urls, _ in
             guard let folder = urls.first(where: \.hasDirectoryPath) ?? urls.first?.deletingLastPathComponent()
             else { return false }
-            Task { await model.scan(settings: settings, folder: folder.path) }
+            model.startScan(settings: settings, folder: folder.path)
             return true
         }
         .confirmationDialog(applyTitle, isPresented: $confirmApply) {
@@ -238,24 +238,28 @@ struct ContentView: View {
             }
             .help("Scan a different folder")
 
+            let stopScan = model.isScanning && model.canStop
             Button {
-                Task { await model.scan(settings: settings) }
+                if stopScan { model.stop() } else { model.startScan(settings: settings) }
             } label: {
-                ActionIcon(title: "Scan", icon: "arrow.clockwise")
+                ActionIcon(title: stopScan ? "Stop" : "Scan", icon: stopScan ? "stop.fill" : "arrow.clockwise")
             }
-            .disabled(model.isScanning)
-            .help(model.isScanning ? "A scan is running" : "Scan the inbox folder (⌘R)")
+            .disabled(model.isScanning && !model.canStop)
+            .keyboardShortcut(stopScan ? KeyboardShortcut(".", modifiers: .command) : nil)
+            .help(stopScan ? "Stop the scan (⌘.)" : model.isScanning ? "A scan is running" : "Scan the inbox folder (⌘R)")
         }
         if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
         ToolbarItemGroup(placement: .primaryAction) {
+            let stopMatch = model.isMatching && model.canStop
             Button {
-                Task { await model.matchAll(settings: settings) }
+                if stopMatch { model.stop() } else { model.startMatch(settings: settings) }
             } label: {
-                ActionIcon(title: "Match", icon: "wand.and.stars")
+                ActionIcon(title: stopMatch ? "Stop" : "Match", icon: stopMatch ? "stop.fill" : "wand.and.stars")
             }
-            .disabled(model.isMatching || model.isScanning || !model.hasMatchableItems)
+            .disabled(stopMatch ? false : model.isMatching || model.isScanning || !model.hasMatchableItems)
+            .keyboardShortcut(stopMatch ? KeyboardShortcut(".", modifiers: .command) : nil)
             .modifier(ProminentGlass(active: matchIsNext))
-            .help(model.isMatching ? "Matching is running"
+            .help(stopMatch ? "Stop matching (⌘.)" : model.isMatching ? "Matching is running"
                   : model.hasMatchableItems
                   ? "Look up movies on TMDB and episodes on TheTVDB"
                   : "Scan a folder with movies or episodes first. Right-click a file to set its type.")
@@ -324,7 +328,7 @@ struct ContentView: View {
         panel.allowsMultipleSelection = false
         panel.directoryURL = URL(fileURLWithPath: settings.inboxFolder)
         if panel.runModal() == .OK, let url = panel.url {
-            Task { await model.scan(settings: settings, folder: url.path) }
+            model.startScan(settings: settings, folder: url.path)
         }
     }
 }

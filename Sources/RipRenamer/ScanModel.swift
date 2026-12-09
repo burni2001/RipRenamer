@@ -181,6 +181,30 @@ final class ScanModel {
 
     // MARK: - Scan
 
+    /// The running scan or match, so the Stop button can cancel it.
+    @ObservationIgnored private var runningTask: Task<Void, Never>?
+
+    /// True while a scan or match started with the buttons runs and can be stopped.
+    private(set) var canStop = false
+
+    func startScan(settings: AppSettings, folder: String? = nil) {
+        guard runningTask == nil else { return }
+        canStop = true
+        runningTask = Task { await scan(settings: settings, folder: folder); runningTask = nil; canStop = false }
+    }
+
+    func startMatch(settings: AppSettings) {
+        guard runningTask == nil else { return }
+        canStop = true
+        runningTask = Task { await matchAll(settings: settings); runningTask = nil; canStop = false }
+    }
+
+    /// Stops the running scan or match. Finished results stay; running tools are terminated.
+    func stop() {
+        runningTask?.cancel()
+        if isScanning || isMatching { statusText = "Stopping…" }
+    }
+
     func scan(settings: AppSettings, folder: String? = nil) async {
         guard !isScanning else { return }
         invalidatePlacements()
@@ -206,6 +230,11 @@ final class ScanModel {
 
         let result = await Scanner.scan(folder: URL(fileURLWithPath: path), probe: probe) { done, total in
             Task { @MainActor in self.progress = (done, total) }
+        }
+        if Task.isCancelled {
+            // Half-read files are dropped: the list stays as it was.
+            statusText = "Scan stopped"
+            return
         }
         items = result
         let present = Set(result.map(\.url))
@@ -335,7 +364,13 @@ final class ScanModel {
         guard !isMatching else { return }
         errorMessage = nil
         isMatching = true
-        defer { isMatching = false; matchPending = false }
+        var stopped = false
+        defer {
+            isMatching = false
+            // Stopped: the wand stays the next step, so Match can run again.
+            matchPending = stopped
+            if stopped { statusText = "Match stopped. Finished results are kept, press Match to continue." }
+        }
         progress = (0, movieItems.count + episodeItems.count)
         timings.removeAll { $0.label != "Scan (ffprobe)" }
         let matchStart = ContinuousClock.now
@@ -344,8 +379,9 @@ final class ScanModel {
             await matchMovies(settings: settings)
             lap("Movie lookup (TMDB)", since: start, detail: "\(movieItems.count) files")
         }
-        if !episodeItems.isEmpty { await matchEpisodes(settings: settings) }
-        lap("Match total", since: matchStart)
+        if !Task.isCancelled, !episodeItems.isEmpty { await matchEpisodes(settings: settings) }
+        stopped = Task.isCancelled
+        lap(stopped ? "Match stopped" : "Match total", since: matchStart)
     }
 
     private func matchMovies(settings: AppSettings) async {
@@ -355,6 +391,7 @@ final class ScanModel {
         }
         let database = TMDBClient(key: settings.tmdbKey)
         for item in movieItems {
+            if Task.isCancelled { return }
             var proposal = proposals[item.url] ?? MovieProposal()
             if proposal.edition.isEmpty {
                 proposal.edition = Edition.detect(in: [item.info?.containerTitle, item.url.lastPathComponent]
@@ -372,6 +409,7 @@ final class ScanModel {
                 proposal.include = MovieMatcher.confidence(candidates) >= Classifier.askThreshold
                 proposal.error = candidates.isEmpty ? "No TMDB match for \"\(item.label.title)\"" : nil
             } catch {
+                if Task.isCancelled { return }
                 proposal.error = error.localizedDescription
                 if (error as? TMDBError) == .invalidKey {
                     proposals[item.url] = proposal
@@ -414,6 +452,7 @@ final class ScanModel {
         seasonAssumed = []
         var done: [String: SeriesNameSearch.Resolution?] = [:]
         for item in episodeItems {
+            if Task.isCancelled { return }
             let title = Edition.strip(item.label.title)
             let key = title.lowercased() + "|" + (item.label.year.map(String.init) ?? "")
             let resolution: SeriesNameSearch.Resolution?
@@ -465,8 +504,10 @@ final class ScanModel {
         let library = LibraryIndex.load(roots: settings.seriesFolders.map { URL(fileURLWithPath: $0) })
         seriesSearchCache = [:]
         await refineLabels(database: database, library: library)
+        if Task.isCancelled { return }
         let groups = Dictionary(grouping: episodeItems, by: ScanModel.groupKey(for:))
         for (key, members) in groups.sorted(by: { $0.key < $1.key }) {
+            if Task.isCancelled { return }
             let first = members[0]
             let query = Edition.strip(first.label.title)
             var group = SeriesGroup(key: key, query: query, season: first.label.season ?? 1,
@@ -511,6 +552,7 @@ final class ScanModel {
                     assignEpisodes(groupKey: key)
                 }
             } catch {
+                if Task.isCancelled { return }
                 group.error = error.localizedDescription
                 seriesGroups[key] = group
                 if (error as? TVDBError) == .invalidKey {
@@ -631,15 +673,18 @@ final class ScanModel {
                 statusText = nil
             }
         } catch {
+            if Task.isCancelled { return }
             group.episodes = []
             group.error = error.localizedDescription
         }
+        if Task.isCancelled { return }
         seriesGroups[groupKey] = group
         assignEpisodes(groupKey: groupKey)
         // The library test shuffles the title order, so it always reads credits and frames.
         if settings.compareStills || benchmark != nil, !group.episodes.isEmpty {
             let start = ContinuousClock.now
             await compareStills(groupKey: groupKey, settings: settings, probes: probes)
+            if Task.isCancelled { return }
             lap("Credits and frames", since: start, detail: detail)
             if !probes.isEmpty { decideOrder(groupKey: groupKey, probes: probes, settings: settings) }
         } else if !probes.isEmpty {
@@ -771,9 +816,12 @@ final class ScanModel {
                 let extractStart = ContinuousClock.now
                 let frames = isEnd ? await extractor.endCreditFrames(for: item.url, duration: item.duration)
                                    : await extractor.openingCreditFrames(for: item.url, duration: item.duration)
+                // Stopped while reading: the frames may be incomplete, so nothing is kept.
+                if Task.isCancelled { return }
                 lap("Credits: extract frames", since: extractStart, detail: "\(name), \(pass), \(frames.count) frames")
                 let ocrStart = ContinuousClock.now
                 let found = await CreditReader.lines(in: frames)
+                if Task.isCancelled { return }
                 lap("Credits: text recognition", since: ocrStart, detail: "\(name), \(pass), \(found.count) lines")
                 texts[item.url] = lines + found
                 try? FileManager.default.createDirectory(at: textFile.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -800,6 +848,7 @@ final class ScanModel {
         var stills: [Int: [URL]] = [:]
         let stillsStart = ContinuousClock.now
         for (index, episode) in candidates.enumerated() {
+            if Task.isCancelled { return }
             statusText = "Loading episode stills \(index + 1) of \(candidates.count)…"
             if let url = await stillCache.still(for: episode) { stills[episode.id, default: []].append(url) }
             if !settings.tmdbKey.isEmpty, let tvID = group.tmdb?.tvID, let tmdb = group.tmdb?.episode(for: episode),
@@ -818,6 +867,7 @@ final class ScanModel {
             statusText = "Reading key frames of file \(index + 1) of \(open.count)…"
             let extractStart = ContinuousClock.now
             let keyframes = await extractor.keyframes(for: item.url, duration: item.duration)
+            if Task.isCancelled { return }
             lap("Key frames: extract", since: extractStart, detail: "\(item.url.lastPathComponent), \(keyframes.count) frames")
             statusText = "Comparing file \(index + 1) of \(open.count) with episode stills…"
             let compareStart = ContinuousClock.now
