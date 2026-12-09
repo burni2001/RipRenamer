@@ -69,5 +69,46 @@ struct RipRenamerApp: App {
         credits.setAlignment(.center, range: NSRange(location: 0, length: credits.length))
         // Name, icon, version and copyright come from Info.plist, so nothing appears twice.
         NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: credits])
+        enlargeAboutPanel(credits: credits)
+    }
+
+    /// The standard panel shows the credits in a small scrolling box. Makes the window as tall as the text
+    /// needs and hides the scroll bar.
+    private func enlargeAboutPanel(credits: NSAttributedString) {
+        DispatchQueue.main.async {
+            let panel = NSApplication.shared.windows.first(where: { $0 is NSPanel && Self.findCreditsView(in: $0.contentView) != nil })
+            guard let window = panel, let scroll = Self.findCreditsView(in: window.contentView) else { return }
+            let width: CGFloat = 400
+            let needed = ceil(credits.boundingRect(with: NSSize(width: width - 24, height: .greatestFiniteMagnitude),
+                                                   options: [.usesLineFragmentOrigin, .usesFontLeading]).height) + 24
+            scroll.hasVerticalScroller = false
+            scroll.hasHorizontalScroller = false
+            // The panel lays its views out with fixed constraints: change those of the credits box.
+            var changed = false
+            var view: NSView? = scroll
+            while let current = view, current !== window.contentView?.superview {
+                for constraint in current.constraints where constraint.firstItem === scroll || constraint.secondItem === scroll {
+                    if constraint.firstAttribute == .height, constraint.secondItem == nil { constraint.constant = needed; changed = true }
+                    if constraint.firstAttribute == .width, constraint.secondItem == nil { constraint.constant = width; changed = true }
+                }
+                view = current.superview
+            }
+            if !changed {
+                scroll.translatesAutoresizingMaskIntoConstraints = false
+                scroll.heightAnchor.constraint(equalToConstant: needed).isActive = true
+                scroll.widthAnchor.constraint(equalToConstant: width).isActive = true
+            }
+            window.contentView?.layoutSubtreeIfNeeded()
+            let size = window.contentView?.fittingSize ?? window.contentLayoutRect.size
+            window.setContentSize(size)
+        }
+    }
+
+    /// The scroll view that holds the credits text.
+    private static func findCreditsView(in view: NSView?) -> NSScrollView? {
+        guard let view else { return nil }
+        if let scroll = view as? NSScrollView, scroll.documentView is NSTextView { return scroll }
+        for sub in view.subviews { if let found = findCreditsView(in: sub) { return found } }
+        return nil
     }
 }
