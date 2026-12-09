@@ -82,7 +82,7 @@ public struct FrameExtractor: Sendable {
     }
 
     /// Stable key from path, size and modification date, so a replaced file gets new frames.
-    static func cacheKey(for file: URL) -> String {
+    public static func cacheKey(for file: URL) -> String {
         let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         let text = "\(file.path)|\(values?.fileSize ?? 0)|\(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)"
         var hash: UInt64 = 0xcbf29ce484222325

@@ -390,6 +390,8 @@ final class ScanModel {
 
     /// Episode title found in the disc name, per file (TheTVDB episode ID).
     @ObservationIgnored private var labelHints: [URL: Int] = [:]
+    @ObservationIgnored private var labelHintSeries: [URL: Int] = [:]
+    @ObservationIgnored private var labelHintTitles: [URL: String?] = [:]
     /// Files whose season could not be read from the disc name although it says more than the series.
     @ObservationIgnored private var seasonAssumed: Set<URL> = []
     @ObservationIgnored private var seriesSearchCache: [String: [SeriesCandidate]] = [:]
@@ -405,8 +407,10 @@ final class ScanModel {
     /// Disc names often say more than the series: "Show - Some Title", "Show Saison 4 DVD 3". Finds the longest
     /// part of the name that TheTVDB knows as a series, reads season and disc from the rest, and looks for an
     /// episode title in what remains. The files get the refined label.
-    private func refineLabels(database: SeriesDatabase) async {
+    private func refineLabels(database: SeriesDatabase, library: LibraryIndex) async {
         labelHints = [:]
+        labelHintSeries = [:]
+        labelHintTitles = [:]
         seasonAssumed = []
         var done: [String: SeriesNameSearch.Resolution?] = [:]
         for item in episodeItems {
@@ -426,12 +430,24 @@ final class ScanModel {
             label.title = resolution.series
             if label.season == nil { label.season = analysis.season }
             if label.disc == nil { label.disc = analysis.disc }
-            if label.season == nil, !analysis.words.isEmpty, let series = resolution.candidates.first {
-                let lists = await [try? database.episodes(seriesID: series.id, order: .aired, language: "deu"),
-                                   try? database.episodes(seriesID: series.id, order: .aired, language: "eng")].compactMap { $0 }
-                if let episode = TitleHint.resolve(words: analysis.words, in: lists) {
-                    label.season = episode.season
-                    labelHints[item.url] = episode.id
+            if label.season == nil, !analysis.words.isEmpty {
+                // Several series share the name ("Doctor Who" 1963, 2005, 2023): look in the library's one first,
+                // then in the best matches, and take the first series that has an episode with that title.
+                var order = resolution.candidates
+                if let preferred = library.preferredCandidate(for: resolution.series, among: resolution.candidates) {
+                    order = [preferred] + order.filter { $0.id != preferred.id }
+                }
+                var found: (episode: EpisodeInfo, series: SeriesCandidate)?
+                for series in order.prefix(4) {
+                    let lists = await [try? database.episodes(seriesID: series.id, order: .aired, language: "deu"),
+                                       try? database.episodes(seriesID: series.id, order: .aired, language: "eng")].compactMap { $0 }
+                    if let episode = TitleHint.resolve(words: analysis.words, in: lists) { found = (episode, series); break }
+                }
+                if let found {
+                    label.season = found.episode.season
+                    labelHints[item.url] = found.episode.id
+                    labelHintSeries[item.url] = found.series.id
+                    labelHintTitles[item.url] = found.episode.name
                 } else {
                     seasonAssumed.insert(item.url)
                 }
@@ -448,7 +464,7 @@ final class ScanModel {
         let database = TVDBClient(apiKey: settings.tvdbKey)
         let library = LibraryIndex.load(roots: settings.seriesFolders.map { URL(fileURLWithPath: $0) })
         seriesSearchCache = [:]
-        await refineLabels(database: database)
+        await refineLabels(database: database, library: library)
         let groups = Dictionary(grouping: episodeItems, by: ScanModel.groupKey(for:))
         for (key, members) in groups.sorted(by: { $0.key < $1.key }) {
             let first = members[0]
@@ -466,10 +482,15 @@ final class ScanModel {
                 }
                 lap("Series search (TheTVDB)", since: searchStart, detail: "\"\(query)\" S\(group.season)")
                 group.inLibrary = Set(group.candidates.filter { library.isInLibrary($0, query: query) }.map(\.id))
+                let hintSeries = Set(members.compactMap { labelHintSeries[$0.url] })
                 if let remembered = settings.seriesChoices[query.lowercased()],
                    group.candidates.contains(where: { $0.id == remembered }) {
                     group.selectedID = remembered
                     group.seriesConfidence = 1
+                } else if hintSeries.count == 1, let id = hintSeries.first, group.candidates.contains(where: { $0.id == id }) {
+                    // The episode title in the disc name was found in this series.
+                    group.selectedID = id
+                    group.seriesConfidence = 0.95
                 } else if let preferred = library.preferredCandidate(for: query, among: group.candidates) {
                     group.selectedID = preferred.id
                     group.seriesConfidence = 0.95
@@ -739,8 +760,14 @@ final class ScanModel {
                 let lines = texts[item.url] ?? []
                 if isEnd, let evidence = CreditMatcher.evidence(CreditMatcher.scores(text: lines, credits: credits, ignoring: regulars)),
                    evidence.strength >= 0.6, evidence.tied.isEmpty { continue }
-                statusText = "Reading \(pass) of file \(index + 1) of \(subjects.count)…"
                 let name = item.url.lastPathComponent
+                // Text read from a file before (same path, size and date) is not read again.
+                let textFile = ScanModel.creditTextFile(for: item.url, pass: pass)
+                if let saved = (try? Data(contentsOf: textFile)).flatMap({ try? JSONDecoder().decode([String].self, from: $0) }) {
+                    texts[item.url] = lines + saved
+                    continue
+                }
+                statusText = "Reading \(pass) of file \(index + 1) of \(subjects.count)…"
                 let extractStart = ContinuousClock.now
                 let frames = isEnd ? await extractor.endCreditFrames(for: item.url, duration: item.duration)
                                    : await extractor.openingCreditFrames(for: item.url, duration: item.duration)
@@ -749,6 +776,8 @@ final class ScanModel {
                 let found = await CreditReader.lines(in: frames)
                 lap("Credits: text recognition", since: ocrStart, detail: "\(name), \(pass), \(found.count) lines")
                 texts[item.url] = lines + found
+                try? FileManager.default.createDirectory(at: textFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? JSONEncoder().encode(found).write(to: textFile)
             }
         }
         let regulars = CreditMatcher.regulars(texts: Array(texts.values), credits: credits)
@@ -814,6 +843,13 @@ final class ScanModel {
         assignEpisodes(groupKey: groupKey)
     }
 
+    /// Where the credit text of a file is kept between runs.
+    private static func creditTextFile(for url: URL, pass: String) -> URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RipRenamer/CreditText", isDirectory: true)
+            .appendingPathComponent(FrameExtractor.cacheKey(for: url) + "-" + pass.replacingOccurrences(of: " ", with: "") + ".json")
+    }
+
     private func assignEpisodes(groupKey: String) {
         guard let group = seriesGroups[groupKey] else { return }
         let members = episodeItems.filter { ScanModel.groupKey(for: $0) == groupKey }
@@ -840,7 +876,18 @@ final class ScanModel {
             if let orderNote = group.orderNote { notes.append(orderNote) }
             if seasonAssumed.contains(item.url) {
                 confidence = min(confidence, 0.6)
-                notes.append("The disc name gives no season and no episode title that matches: season 1 is assumed, check it")
+                notes.append("The disc name gives no season and no episode title that matches: season \(group.season) is assumed, check it")
+                // A guessed season whose episodes are all a different length than the file is no match at all.
+                let minutes = (item.info?.duration ?? 0) / 60
+                let runtimes = group.episodes.filter { $0.season == group.season }.compactMap(\.runtime).filter { $0 > 0 }
+                if minutes > 0, !runtimes.isEmpty, !runtimes.contains(where: { abs(Double($0) - minutes) <= max(5, minutes * 0.15) }) {
+                    confidence = min(confidence, 0.3)
+                    notes.append("The length of the file (\(Int(minutes.rounded())) min) fits no episode of season \(group.season): "
+                                 + "it may be a special or an extra")
+                }
+            }
+            if let title = labelHintTitles[item.url] ?? nil {
+                notes.append("The disc name names the title \"\(title)\"")
             }
             if group.episodes.isEmpty, group.error != nil { notes.removeAll { $0.hasPrefix("TheTVDB lists no episodes") } }
             if group.selected == nil, !group.candidates.isEmpty {
