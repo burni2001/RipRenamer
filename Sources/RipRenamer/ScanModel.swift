@@ -37,6 +37,8 @@ struct SeriesGroup: Equatable {
     /// Evidence per file path from the frames and from the credits read in the video.
     var images: [String: ImageEvidence.FileEvidence] = [:]
     var credits: [String: ImageEvidence.FileEvidence] = [:]
+    /// Evidence per file path from an episode title found in the disc name.
+    var hints: [String: ImageEvidence.FileEvidence] = [:]
     /// Credit names found per file path, shown in the details.
     var creditNames: [String: [String]] = [:]
     var tmdb: TMDBSeries?
@@ -48,8 +50,9 @@ struct SeriesGroup: Equatable {
     /// Credits and frames together, per file path.
     var evidence: [String: ImageEvidence.FileEvidence] {
         var result: [String: ImageEvidence.FileEvidence] = [:]
-        for key in Set(images.keys).union(credits.keys) {
-            result[key] = ImageEvidence.FileEvidence.combine(images[key], credits[key])
+        for key in Set(images.keys).union(credits.keys).union(hints.keys) {
+            result[key] = ImageEvidence.FileEvidence.combine(
+                ImageEvidence.FileEvidence.combine(images[key], credits[key]), hints[key])
         }
         return result
     }
@@ -384,6 +387,58 @@ final class ScanModel {
         Edition.strip(item.label.title).lowercased() + "#" + String(item.label.season ?? 1)
     }
 
+    /// Episode title found in the disc name, per file (TheTVDB episode ID).
+    @ObservationIgnored private var labelHints: [URL: Int] = [:]
+    /// Files whose season could not be read from the disc name although it says more than the series.
+    @ObservationIgnored private var seasonAssumed: Set<URL> = []
+    @ObservationIgnored private var seriesSearchCache: [String: [SeriesCandidate]] = [:]
+
+    private func cachedSeriesMatch(query: String, year: Int?, database: SeriesDatabase) async throws -> [SeriesCandidate] {
+        let key = query.lowercased() + "|" + (year.map(String.init) ?? "")
+        if let cached = seriesSearchCache[key] { return cached }
+        let found = try await SeriesMatcher.match(query: query, year: year, database: database)
+        seriesSearchCache[key] = found
+        return found
+    }
+
+    /// Disc names often say more than the series: "Show - Some Title", "Show Saison 4 DVD 3". Finds the longest
+    /// part of the name that TheTVDB knows as a series, reads season and disc from the rest, and looks for an
+    /// episode title in what remains. The files get the refined label.
+    private func refineLabels(database: SeriesDatabase) async {
+        labelHints = [:]
+        seasonAssumed = []
+        var done: [String: SeriesNameSearch.Resolution?] = [:]
+        for item in episodeItems {
+            let title = Edition.strip(item.label.title)
+            let key = title.lowercased() + "|" + (item.label.year.map(String.init) ?? "")
+            let resolution: SeriesNameSearch.Resolution?
+            if let known = done[key] { resolution = known } else {
+                var cache = seriesSearchCache
+                resolution = try? await SeriesNameSearch.resolve(title: title, year: item.label.year, database: database,
+                                                                 cache: &cache)
+                seriesSearchCache = cache
+                done[key] = resolution
+            }
+            guard let resolution else { continue }
+            let analysis = LabelRemainder.analyze(resolution.remainder)
+            var label = item.label
+            label.title = resolution.series
+            if label.season == nil { label.season = analysis.season }
+            if label.disc == nil { label.disc = analysis.disc }
+            if label.season == nil, !analysis.words.isEmpty, let series = resolution.candidates.first {
+                let lists = await [try? database.episodes(seriesID: series.id, order: .aired, language: "deu"),
+                                   try? database.episodes(seriesID: series.id, order: .aired, language: "eng")].compactMap { $0 }
+                if let episode = TitleHint.resolve(words: analysis.words, in: lists) {
+                    label.season = episode.season
+                    labelHints[item.url] = episode.id
+                } else {
+                    seasonAssumed.insert(item.url)
+                }
+            }
+            if label != item.label, let index = items.firstIndex(where: { $0.url == item.url }) { items[index].label = label }
+        }
+    }
+
     private func matchEpisodes(settings: AppSettings) async {
         guard !settings.tvdbKey.isEmpty else {
             errorMessage = TVDBError.missingKey.localizedDescription
@@ -391,6 +446,8 @@ final class ScanModel {
         }
         let database = TVDBClient(apiKey: settings.tvdbKey)
         let library = LibraryIndex.load(roots: settings.seriesFolders.map { URL(fileURLWithPath: $0) })
+        seriesSearchCache = [:]
+        await refineLabels(database: database)
         let groups = Dictionary(grouping: episodeItems, by: ScanModel.groupKey(for:))
         for (key, members) in groups.sorted(by: { $0.key < $1.key }) {
             let first = members[0]
@@ -400,7 +457,12 @@ final class ScanModel {
                                     language: SeriesMatcher.language(for: first.quality))
             do {
                 let searchStart = ContinuousClock.now
-                group.candidates = try await SeriesMatcher.match(query: query, year: group.year, database: database)
+                group.candidates = try await cachedSeriesMatch(query: query, year: group.year, database: database)
+                for member in members {
+                    if let id = labelHints[member.url] {
+                        group.hints[member.url.path] = ImageEvidence.FileEvidence(similarity: [id: 1], strength: 0.9)
+                    }
+                }
                 lap("Series search (TheTVDB)", since: searchStart, detail: "\"\(query)\" S\(group.season)")
                 group.inLibrary = Set(group.candidates.filter { library.isInLibrary($0, query: query) }.map(\.id))
                 if let remembered = settings.seriesChoices[query.lowercased()],
@@ -775,6 +837,11 @@ final class ScanModel {
                 notes.append("The numbering of this season is uncertain (aired and DVD order differ): check before renaming")
             }
             if let orderNote = group.orderNote { notes.append(orderNote) }
+            if seasonAssumed.contains(item.url) {
+                confidence = min(confidence, 0.6)
+                notes.append("The disc name gives no season and no episode title that matches: season 1 is assumed, check it")
+            }
+            if group.episodes.isEmpty, group.error != nil { notes.removeAll { $0.hasPrefix("TheTVDB lists no episodes") } }
             if group.selected == nil, !group.candidates.isEmpty {
                 notes = ["Several series are called \"\(group.query)\": pick one"]
             } else if group.seriesConfidence < Classifier.askThreshold, group.selected != nil {

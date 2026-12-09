@@ -54,6 +54,11 @@ public enum DiscLabelParser {
             disc = Int(match.groups[1])
             text.replaceSubrange(match.range, with: " ")
         }
+        // German "10. Staffel" ("." is already a space here), also "10 Season".
+        if season == nil, let match = firstMatch(#"(?i)\b0*(\d{1,2})\s*(?:STAFFEL|SEASON)\b"#, in: text) {
+            season = Int(match.groups[0])
+            text.replaceSubrange(match.range, with: " ")
+        }
         if season == nil,
            let match = firstMatch(#"(?i)\b(?:SEASON|SERIES|STAFFEL|S)\s*0*(\d{1,2})\b"#, in: text) {
             season = Int(match.groups[0])
@@ -76,7 +81,7 @@ public enum DiscLabelParser {
         }
 
         // Box set words are not part of the title.
-        text = text.replacingOccurrences(of: #"(?i)\b(?:the\s+)?complete\b(?:\s+(?:series|season|collection)\b)?|\bbox\s*set\b|\b(?:komplett|gesamt)\s*(?:box|serie|edition)\b"#,
+        text = text.replacingOccurrences(of: #"(?i)\b(?:the\s+)?complete\b(?:\s+(?:series|season|collection)\b)?|\bbox\s*set\b|\b(?:komplett|gesamt)\s*(?:box|serie|edition)\b|\b(?:die\s+)?komplett(?:e[nrms]?)?\b"#,
                                          with: " ", options: .regularExpression)
         // Dashes left behind by removed words ("Show - Staffel 9 - Komplettbox") collapse to one.
         text = text.replacingOccurrences(of: #"(?:\s*-\s*){2,}"#, with: " - ", options: .regularExpression)

@@ -151,7 +151,9 @@ public enum EpisodeAssigner {
                     let position = Double((expected[file.id] ?? 0) + offset)
                     orderScore = exp(-abs(Double(index) - position) / 1.5)
                 } else {
-                    orderScore = 0.2 // a special can sit anywhere on a disc
+                    // A special can sit anywhere on a disc. One that fits the file's length clearly is a real
+                    // alternative to a regular episode whose length is off (a Christmas special in a season box).
+                    orderScore = runtimeScore(file: file, episode: episode) >= 1 ? 0.5 : 0.2
                 }
                 var runtime = runtimeScore(file: file, episode: episode)
                 // An episode without credits data can't be confirmed; next to clear evidence for others it is unlikely.

@@ -68,7 +68,10 @@ import Testing
                      "d": tracks(["deu", "eng"], channels: 6)]
         let found = AudioOutlier.find(batch)
         #expect(Set(found.keys) == ["x"])
-        #expect(AudioOutlier.find(["a": batch["a"]!, "x": batch["x"]!]).isEmpty) // too few files to decide
+        #expect(AudioOutlier.find(["a": batch["a"]!, "x": batch["x"]!]).keys.sorted() == ["x"]) // clear-cut with two files
+        let alike = ["a": batch["a"]!, "b": tracks(["deu"], channels: 6)]
+        #expect(AudioOutlier.find(alike).isEmpty) // same channels: not clear-cut
+        #expect(AudioOutlier.find(["a": batch["a"]!]).isEmpty)
     }
 
     @Test func outlierGetsNoEpisodeAndLeavesItsSlotFree() {
