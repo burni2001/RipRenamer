@@ -147,4 +147,51 @@ import Testing
         #expect(result["d4t2"]?.episode?.id == 107 && result["d4t3"]?.episode?.id == 108)
         #expect((result["d4t2"]?.confidence ?? 1) < Classifier.askThreshold)
     }
+
+    // MARK: - 0.3.13 report: S7 box, disc 1 title 2 (58:38) is the Christmas special of 2011
+
+    private func seasonSeven() -> [EpisodeInfo] {
+        let runtimes = [49, 46, 45, 42, 45, 45, 46, 42, 45, 45, 45, 45, 45]
+        var list = runtimes.enumerated().map { index, runtime in
+            EpisodeInfo(id: 700 + index + 1, season: 7, number: index + 1, name: "E\(index + 1)", runtime: runtime,
+                        aired: index < 5 ? "2012-09-0\(index + 1)" : "2013-04-0\(index + 1)")
+        }
+        // Specials: the Christmas special of 2011 lies about 250 days before the season, outside the date window.
+        list += [EpisodeInfo(id: 4195944, season: 0, number: 48, name: "Sternenhimmel", runtime: 58, aired: "2011-12-25"),
+                 EpisodeInfo(id: 4378968, season: 0, number: 66, name: "Die Schneemänner", runtime: 60, aired: "2012-12-25"),
+                 EpisodeInfo(id: 311603, season: 0, number: 2, name: "Die Weihnachtsinvasion", runtime: 59, aired: "2005-12-25"),
+                 EpisodeInfo(id: 900, season: 0, number: 9, name: "Prequel", runtime: 3, aired: "2012-09-02")]
+        return list
+    }
+
+    @Test func aFileThatFitsNoEpisodeLengthSeesAllSpecialsOfItsLength() {
+        let candidates = EpisodeAssigner.candidates(season: 7, episodes: seasonSeven(), durations: [58.6 * 60])
+        #expect(candidates.contains { $0.id == 4195944 })
+        #expect(candidates.contains { $0.id == 311603 })
+        // A file of the usual length keeps the date window.
+        let normal = EpisodeAssigner.candidates(season: 7, episodes: seasonSeven(), durations: [45 * 60])
+        #expect(!normal.contains { $0.id == 4195944 })
+    }
+
+    @Test func aDirectorSharedByEpisodeAndSpecialIsDecidedByLength() {
+        let credits: [Int: CreditMatcher.Credits] = [
+            707: .init(directors: ["Farren Blackburn"]), 4195944: .init(directors: ["Farren Blackburn"]),
+            4378968: .init(directors: ["Saul Metzstein"]), 311603: .init(directors: ["James Hawes"])]
+        let scores = CreditMatcher.scores(text: ["Farren Blackburn"], credits: credits)
+        let evidence = CreditMatcher.evidence(scores)!
+        let result = EpisodeAssigner.assign(files: [file("t02", disc: 1, title: 2, minutes: 58.6)], season: 7,
+                                            episodes: seasonSeven(), images: ["t02": evidence])
+        #expect(result["t02"]?.episode?.id == 4195944)
+    }
+
+    @Test func creditsDoNotOutweighAClearLengthMismatch() {
+        // Only E07 is a candidate by credits, but the file is 12 minutes longer than listed: a suggestion only.
+        let evidence = ImageEvidence.FileEvidence(similarity: [707: 1, 706: 0, 708: 0], strength: 1)
+        let episodes = seasonSeven().filter { $0.season == 7 }
+        let result = EpisodeAssigner.assign(files: [file("t02", disc: 2, title: 2, minutes: 58.6)], season: 7,
+                                            episodes: episodes, images: ["t02": evidence])
+        #expect(result["t02"]?.episode?.id == 707)
+        #expect((result["t02"]?.confidence ?? 1) <= 0.5)
+        #expect(result["t02"]?.notes.contains { $0.contains("Length") } == true)
+    }
 }

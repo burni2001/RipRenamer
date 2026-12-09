@@ -322,6 +322,17 @@ public enum EpisodeAssigner {
                 notes.append("Frames put the parts in the opposite order of the disc: check which part is which")
             }
 
+            // Credits can't make up for a length that is clearly off: the match is only a suggestion then.
+            if let runtime = episode.runtime, runtime > 0, file.duration > 0 {
+                let minutes = file.duration / 60
+                let diff = abs(minutes - Double(runtime))
+                if diff > lengthMisfit(Double(runtime)) {
+                    confidence = min(confidence, 0.5)
+                    if !notes.contains(where: { $0.hasPrefix("Length ") }) {
+                        notes.append("Length differs by \(Int(diff.rounded())) min (file \(Int(minutes.rounded())) min, listed \(runtime) min)")
+                    }
+                }
+            }
             // A file that fits no episode is probably an extra that was ripped by mistake.
             let own = images[file.id]
             let supported = (part.image ?? 0) >= 0.99 && (own?.strength ?? 0) >= 0.3
@@ -415,8 +426,28 @@ public enum EpisodeAssigner {
             }
         }
         let seasonEpisodes = episodes.filter { $0.season == season }
-        return seasonEpisodes + nearbySpecials(episodes: episodes, season: seasonEpisodes)
+        var specials = nearbySpecials(episodes: episodes, season: seasonEpisodes)
+        // A file that fits no episode of the season by length may be a special from any time (a Christmas
+        // special of the year before, in the box of the next season): the specials of that length compete too.
+        let known = Set(specials.map(\.id))
+        let runtimes = seasonEpisodes.compactMap(\.runtime).filter { $0 > 0 }
+        if !runtimes.isEmpty {
+            for duration in durations where duration > 0 {
+                let minutes = duration / 60
+                guard !runtimes.contains(where: { abs(Double($0) - minutes) <= lengthMisfit(Double($0)) }) else { continue }
+                for episode in episodes where episode.season == 0 && !known.contains(episode.id)
+                    && !specials.contains(where: { $0.id == episode.id }) {
+                    guard let runtime = episode.runtime, runtime >= 20,
+                          abs(Double(runtime) - minutes) <= max(3, minutes * 0.1) else { continue }
+                    specials.append(episode)
+                }
+            }
+        }
+        return seasonEpisodes + specials
     }
+
+    /// Minutes a file may differ from a listed runtime before the length counts as not fitting.
+    static func lengthMisfit(_ listed: Double) -> Double { max(5, listed * 0.15) }
 
     /// Minutes a file may differ from a special's runtime to be considered for it (listed runtimes of specials are unreliable).
     public static let specialLengthWindow: Double = 15
