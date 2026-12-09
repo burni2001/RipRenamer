@@ -32,6 +32,10 @@ final class AppSettings {
     var autoCheckUpdates: Bool { didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoUpdates) } }
     var lastUpdateCheck: Date? { didSet { defaults.set(lastUpdateCheck, forKey: Keys.lastUpdateCheck) } }
 
+    /// Release group tag in scene names ("-boe"), as typed; `releaseTag` is the valid value to use.
+    var releaseTagInput: String { didSet { defaults.set(releaseTagInput, forKey: Keys.releaseTag) } }
+    var releaseTag: String { SceneNameBuilder.validTag(releaseTagInput) ?? SceneNameBuilder.defaultTag }
+
     var tmdbKey: String { didSet { saveKeys() } }
     var tvdbKey: String { didSet { saveKeys() } }
 
@@ -56,6 +60,7 @@ final class AppSettings {
         seriesOrders = defaults.dictionary(forKey: Keys.seriesOrders) as? [String: String] ?? [:]
         moveToLibrary = defaults.object(forKey: Keys.moveToLibrary) as? Bool ?? true
         newSeriesRoot = defaults.string(forKey: Keys.newSeriesRoot) ?? ""
+        releaseTagInput = defaults.string(forKey: Keys.releaseTag) ?? SceneNameBuilder.defaultTag
         autoCheckUpdates = defaults.object(forKey: Keys.autoUpdates) as? Bool ?? true
         lastUpdateCheck = defaults.object(forKey: Keys.lastUpdateCheck) as? Date
         if let keys = credentials.load() {
@@ -89,6 +94,7 @@ final class AppSettings {
         static let benchmarkSeries = "benchmarkSeries"
         static let moveToLibrary = "moveToLibrary"
         static let newSeriesRoot = "newSeriesRoot"
+        static let releaseTag = "releaseTag"
         static let autoUpdates = "autoCheckUpdates"
         static let lastUpdateCheck = "lastUpdateCheck"
         static let tmdbAccount = "tmdb-api-key"

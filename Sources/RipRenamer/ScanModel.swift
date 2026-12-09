@@ -166,7 +166,10 @@ final class ScanModel {
     @ObservationIgnored private var placementCache: [URL: (name: String, placement: Placement)] = [:]
 
     let renamer = Renamer(journalFolder: Renamer.defaultJournalFolder())
-    let nameBuilder = SceneNameBuilder()
+    /// Uses the release group tag from the settings.
+    var nameBuilder: SceneNameBuilder { SceneNameBuilder(tag: settingsRef?.releaseTag ?? SceneNameBuilder.defaultTag) }
+    /// True after a scan found files and before the next Match: Match is then the next step.
+    var matchPending = false
 
     init() {
         canUndo = renamer.lastUndoable() != nil
@@ -208,6 +211,7 @@ final class ScanModel {
         lastScannedFolder = path
         lap("Scan (ffprobe)", since: scanStart, detail: "\(result.count) files")
         if result.isEmpty { errorMessage = "No MKV files in \(path)." }
+        matchPending = hasMatchableItems
     }
 
     // MARK: - Benchmark
@@ -327,7 +331,7 @@ final class ScanModel {
         guard !isMatching else { return }
         errorMessage = nil
         isMatching = true
-        defer { isMatching = false }
+        defer { isMatching = false; matchPending = false }
         progress = (0, movieItems.count + episodeItems.count)
         timings.removeAll { $0.label != "Scan (ffprobe)" }
         let matchStart = ContinuousClock.now

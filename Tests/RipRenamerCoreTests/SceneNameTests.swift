@@ -60,3 +60,23 @@ import Testing
         #expect(Edition.strip("The Matrix") == "The Matrix")
     }
 }
+
+@Suite struct ReleaseTagTests {
+    @Test func validTagsAreAcceptedWithoutTheDash() {
+        #expect(SceneNameBuilder.validTag("boe") == "boe")
+        #expect(SceneNameBuilder.validTag("-BOE") == "BOE")
+        #expect(SceneNameBuilder.validTag("  Grp2 ") == "Grp2")
+    }
+
+    @Test func invalidTagsAreRejected() {
+        for raw in ["", "  ", "-", "a b", "a-b", "tag!", "böe", "a.b"] {
+            #expect(SceneNameBuilder.validTag(raw) == nil, "\(raw)")
+        }
+    }
+
+    @Test func customTagEndsTheName() {
+        let quality = Quality(resolution: "1080p", source: "BluRay", video: "AVC", audio: nil, language: nil)
+        let name = SceneNameBuilder(tag: "XYZ").movieName(title: "X", year: nil, edition: "", quality: quality)
+        #expect(name.hasSuffix("-XYZ"))
+    }
+}

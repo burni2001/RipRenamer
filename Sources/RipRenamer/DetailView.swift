@@ -39,7 +39,7 @@ struct DetailView: View {
                 }
                 if let quality = item.quality {
                     Section("Scene Tokens") {
-                        Text(Format.sceneTokens(quality))
+                        Text(Format.sceneTokens(quality, tag: model.nameBuilder.tag))
                             .font(.system(.body, design: .monospaced))
                             .textSelection(.enabled)
                     }

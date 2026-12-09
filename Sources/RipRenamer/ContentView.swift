@@ -215,6 +215,11 @@ struct ContentView: View {
         }
     }
 
+    /// Files were loaded and not matched yet: Match is the next step, so it is the one highlighted.
+    private var matchIsNext: Bool {
+        model.matchPending && model.hasMatchableItems && !model.isMatching && !model.isScanning
+    }
+
     private var applyDisabledReason: String? {
         if model.isScanning { return "Wait until the scan is finished" }
         if model.isApplying { return "Wait until the current run is finished" }
@@ -249,6 +254,7 @@ struct ContentView: View {
                 ActionIcon(title: "Match", icon: "wand.and.stars")
             }
             .disabled(model.isMatching || model.isScanning || !model.hasMatchableItems)
+            .modifier(ProminentGlass(active: matchIsNext))
             .help(model.isMatching ? "Matching is running"
                   : model.hasMatchableItems
                   ? "Look up movies on TMDB and episodes on TheTVDB"
@@ -295,7 +301,7 @@ struct ContentView: View {
                 ActionIcon(title: settings.moveToLibrary ? "Move" : "Rename", icon: "checkmark.circle.fill")
             }
             .disabled(applyDisabledReason != nil)
-            .modifier(ProminentGlass(active: applyDisabledReason == nil))
+            .modifier(ProminentGlass(active: applyDisabledReason == nil && !matchIsNext))
             .help(applyDisabledReason ?? (settings.moveToLibrary
                   ? "Rename the checked files and move them into the library"
                   : "Rename the checked files"))

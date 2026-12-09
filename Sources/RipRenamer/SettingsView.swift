@@ -77,6 +77,22 @@ struct SettingsView: View {
                     Text("Use the same source as Jellyfin's first episode metadata downloader. With TheTVDB, the episode order applies: Automatic looks at episode files already in your library and uses the numbering they follow (aired or DVD); otherwise pick the order you use in Jellyfin (Edit Metadata → Display Order). Comparing stills needs ffmpeg and takes about a minute per season.")
                 }
                 Section {
+                    TextField("Release group tag", text: $settings.releaseTagInput, prompt: Text("boe"))
+                    LabeledContent("Example") {
+                        Text("Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-\(settings.releaseTag)")
+                            .font(.caption).textSelection(.enabled)
+                    }
+                } header: {
+                    Text("Release names")
+                } footer: {
+                    if SceneNameBuilder.validTag(settings.releaseTagInput) == nil {
+                        Text("Use letters and digits only, without the dash. Until then \"\(SceneNameBuilder.defaultTag)\" is used.")
+                            .foregroundStyle(.red)
+                    } else {
+                        Text("The tag after the dash at the end of every new file and folder name.")
+                    }
+                }
+                Section {
                     TextField("ffprobe path", text: $settings.ffprobePath, prompt: Text("Automatic"))
                     LabeledContent("Found", value: FFProbe.locate(override: settings.ffprobePath)?.executable.path
                                    ?? "Not found – run \"brew install ffmpeg\"")

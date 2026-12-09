@@ -36,8 +36,8 @@ enum Format {
     }
 
     /// Preview of the quality part of a scene name.
-    static func sceneTokens(_ quality: Quality) -> String {
-        SceneNameBuilder().qualityParts(quality).joined(separator: ".") + "-boe"
+    static func sceneTokens(_ quality: Quality, tag: String) -> String {
+        SceneNameBuilder().qualityParts(quality).joined(separator: ".") + "-" + tag
     }
 
     static func candidate(_ candidate: MovieCandidate) -> String {

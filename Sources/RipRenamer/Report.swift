@@ -104,7 +104,7 @@ extension ScanModel {
         out.append("label: \(Format.label(item.label))  (title \"\(item.label.title)\", year \(item.label.year.map(String.init) ?? "-"), "
                    + "season \(item.label.season.map(String.init) ?? "-"), disc \(item.label.disc.map(String.init) ?? "-"), "
                    + "title index \(item.label.titleIndex.map(String.init) ?? "-"))")
-        if let quality = item.quality { out.append("quality: \(Format.sceneTokens(quality))") }
+        if let quality = item.quality { out.append("quality: \(Format.sceneTokens(quality, tag: nameBuilder.tag))") }
         if let info = item.info {
             out.append("video: " + info.video.map(Format.video).joined(separator: " | "))
             out.append("audio: " + info.audio.map(Format.audio).joined(separator: " | "))

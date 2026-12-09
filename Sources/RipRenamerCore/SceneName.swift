@@ -6,7 +6,17 @@ public struct SceneNameBuilder: Sendable {
     public var tag: String
     public var remuxToken: String
 
-    public init(tag: String = "boe", remuxToken: String = "REMUX") {
+    public static let defaultTag = "boe"
+
+    /// The release group tag from user input: letters and digits only, a leading "-" is ignored.
+    /// Nil when it is empty or contains anything else.
+    public static func validTag(_ raw: String) -> String? {
+        let text = String(raw.trimmingCharacters(in: .whitespaces).drop { $0 == "-" })
+        guard !text.isEmpty, text.unicodeScalars.allSatisfy({ $0.isASCII && CharacterSet.alphanumerics.contains($0) }) else { return nil }
+        return text
+    }
+
+    public init(tag: String = SceneNameBuilder.defaultTag, remuxToken: String = "REMUX") {
         self.tag = tag
         self.remuxToken = remuxToken
     }
