@@ -65,9 +65,17 @@ public struct EpisodeInfo: Sendable, Equatable, Identifiable {
     public var aired: String?
     /// A still from the episode, when TheTVDB has one.
     public var imageURL: URL?
+    /// For specials: where TheTVDB places them ("Airs before season 7, episode 1" / "airs after season 10").
+    public var airsBeforeSeason: Int?
+    public var airsBeforeEpisode: Int?
+    public var airsAfterSeason: Int?
 
     public init(id: Int, season: Int, number: Int, name: String? = nil, runtime: Int? = nil, aired: String? = nil,
-                imageURL: URL? = nil) {
+                imageURL: URL? = nil, airsBeforeSeason: Int? = nil, airsBeforeEpisode: Int? = nil,
+                airsAfterSeason: Int? = nil) {
+        self.airsBeforeSeason = airsBeforeSeason
+        self.airsBeforeEpisode = airsBeforeEpisode
+        self.airsAfterSeason = airsAfterSeason
         self.id = id
         self.season = season
         self.number = number
@@ -244,11 +252,16 @@ public actor TVDBClient: SeriesDatabase {
         var runtime: Int?
         var aired: String?
         var image: String?
+        var airsBeforeSeason: Int?
+        var airsBeforeEpisode: Int?
+        var airsAfterSeason: Int?
 
         var episode: EpisodeInfo? {
             guard let id, let seasonNumber, let number else { return nil }
             return EpisodeInfo(id: id, season: seasonNumber, number: number, name: name?.nilIfBlank,
-                               runtime: runtime, aired: aired, imageURL: TVDBClient.artworkURL(image))
+                               runtime: runtime, aired: aired, imageURL: TVDBClient.artworkURL(image),
+                               airsBeforeSeason: airsBeforeSeason, airsBeforeEpisode: airsBeforeEpisode,
+                               airsAfterSeason: airsAfterSeason)
         }
     }
 

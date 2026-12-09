@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import RipRenamerCore
 
@@ -193,5 +194,30 @@ import Testing
         #expect(result["t02"]?.episode?.id == 707)
         #expect((result["t02"]?.confidence ?? 1) <= 0.5)
         #expect(result["t02"]?.notes.contains { $0.contains("Length") } == true)
+    }
+
+    @Test func specialsBelongToTheSeasonTheirPlacementSays() {
+        var list = seasonSeven()
+        for index in list.indices where list[index].id == 4195944 { list[index].airsBeforeSeason = 7; list[index].airsBeforeEpisode = 1 }
+        for index in list.indices where list[index].id == 4378968 { list[index].airsBeforeSeason = 7; list[index].airsBeforeEpisode = 6 }
+        // Placed before season 8 episode 1: the end of season 7. Placed in season 9: not ours, whatever its date.
+        list.append(EpisodeInfo(id: 1001, season: 0, number: 70, name: "End of 7", runtime: 45, aired: "2013-12-25",
+                                airsBeforeSeason: 8, airsBeforeEpisode: 1))
+        list.append(EpisodeInfo(id: 1002, season: 0, number: 71, name: "Other", runtime: 45, aired: "2012-09-03",
+                                airsBeforeSeason: 9, airsBeforeEpisode: 4))
+        list.append(EpisodeInfo(id: 1003, season: 0, number: 72, name: "After", runtime: 45, aired: "2020-01-01",
+                                airsAfterSeason: 7))
+        // The usual length: placement alone makes the 2011 special a candidate, the date window is not needed.
+        let ids = Set(EpisodeAssigner.candidates(season: 7, episodes: list, durations: [45 * 60]).map(\.id))
+        #expect(ids.contains(4195944) && ids.contains(4378968) && ids.contains(1001) && ids.contains(1003))
+        #expect(!ids.contains(1002))
+        #expect(!ids.contains(311603)) // placed before season 2
+    }
+
+    @Test func placementFieldsAreReadFromTheEpisodeList() throws {
+        let json = #"{"id":4195944,"seasonNumber":0,"number":48,"name":"Sternenhimmel","runtime":58,"aired":"2011-12-25","airsBeforeSeason":7,"airsBeforeEpisode":1,"airsAfterSeason":null}"#
+        let record = try JSONDecoder().decode(TVDBClient.EpisodeRecord.self, from: Data(json.utf8))
+        #expect(record.episode?.airsBeforeSeason == 7 && record.episode?.airsBeforeEpisode == 1)
+        #expect(record.episode?.airsAfterSeason == nil)
     }
 }

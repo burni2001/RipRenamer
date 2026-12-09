@@ -452,13 +452,22 @@ public enum EpisodeAssigner {
     /// Minutes a file may differ from a special's runtime to be considered for it (listed runtimes of specials are unreliable).
     public static let specialLengthWindow: Double = 15
 
-    /// Specials (season 0) that aired shortly before, during or after the season.
+    /// Specials (season 0) that belong to the season. TheTVDB says where it places each special ("airs before
+    /// season 7, episode 1", "airs after season 10"); specials without that are taken by air date: shortly
+    /// before, during or after the season.
     static func nearbySpecials(episodes: [EpisodeInfo], season: [EpisodeInfo]) -> [EpisodeInfo] {
+        guard let number = season.first?.season else { return [] }
         let dates = season.compactMap { day($0.aired) }
-        guard let first = dates.min(), let last = dates.max() else { return [] }
+        let range = dates.min().flatMap { first in dates.max().map { (first - specialWindowDays, $0 + specialWindowDays) } }
         return episodes.filter { episode in
-            guard episode.season == 0, let aired = day(episode.aired) else { return false }
-            return aired >= first - specialWindowDays && aired <= last + specialWindowDays
+            guard episode.season == 0 else { return false }
+            if episode.airsBeforeSeason != nil || episode.airsAfterSeason != nil {
+                if episode.airsBeforeSeason == number || episode.airsAfterSeason == number { return true }
+                // Before the first episode of the next season: the end of this one.
+                return episode.airsBeforeSeason == number + 1 && (episode.airsBeforeEpisode ?? 1) <= 1
+            }
+            guard let aired = day(episode.aired), let range else { return false }
+            return aired >= range.0 && aired <= range.1
         }
     }
 
