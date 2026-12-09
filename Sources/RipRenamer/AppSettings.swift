@@ -36,6 +36,13 @@ final class AppSettings {
     var releaseTagInput: String { didSet { defaults.set(releaseTagInput, forKey: Keys.releaseTag) } }
     var releaseTag: String { SceneNameBuilder.validTag(releaseTagInput) ?? SceneNameBuilder.defaultTag }
 
+    /// Which optional parts new scene names contain.
+    var sceneOptions: SceneNameOptions { didSet { saveSceneOptions() } }
+
+    private func saveSceneOptions() {
+        if let data = try? JSONEncoder().encode(sceneOptions) { defaults.set(data, forKey: Keys.sceneOptions) }
+    }
+
     var tmdbKey: String { didSet { saveKeys() } }
     var tvdbKey: String { didSet { saveKeys() } }
 
@@ -61,6 +68,8 @@ final class AppSettings {
         moveToLibrary = defaults.object(forKey: Keys.moveToLibrary) as? Bool ?? true
         newSeriesRoot = defaults.string(forKey: Keys.newSeriesRoot) ?? ""
         releaseTagInput = defaults.string(forKey: Keys.releaseTag) ?? SceneNameBuilder.defaultTag
+        sceneOptions = defaults.data(forKey: Keys.sceneOptions).flatMap { try? JSONDecoder().decode(SceneNameOptions.self, from: $0) }
+            ?? SceneNameOptions()
         autoCheckUpdates = defaults.object(forKey: Keys.autoUpdates) as? Bool ?? true
         lastUpdateCheck = defaults.object(forKey: Keys.lastUpdateCheck) as? Date
         if let keys = credentials.load() {
@@ -95,6 +104,7 @@ final class AppSettings {
         static let moveToLibrary = "moveToLibrary"
         static let newSeriesRoot = "newSeriesRoot"
         static let releaseTag = "releaseTag"
+        static let sceneOptions = "sceneNameOptions"
         static let autoUpdates = "autoCheckUpdates"
         static let lastUpdateCheck = "lastUpdateCheck"
         static let tmdbAccount = "tmdb-api-key"

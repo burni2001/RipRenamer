@@ -77,22 +77,6 @@ struct SettingsView: View {
                     Text("Use the same source as Jellyfin's first episode metadata downloader. With TheTVDB, the episode order applies: Automatic looks at episode files already in your library and uses the numbering they follow (aired or DVD); otherwise pick the order you use in Jellyfin (Edit Metadata → Display Order). Comparing stills needs ffmpeg and takes about a minute per season.")
                 }
                 Section {
-                    TextField("Release group tag", text: $settings.releaseTagInput, prompt: Text("boe"))
-                    LabeledContent("Example") {
-                        Text("Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-\(settings.releaseTag)")
-                            .font(.caption).textSelection(.enabled)
-                    }
-                } header: {
-                    Text("Release names")
-                } footer: {
-                    if SceneNameBuilder.validTag(settings.releaseTagInput) == nil {
-                        Text("Use letters and digits only, without the dash. Until then \"\(SceneNameBuilder.defaultTag)\" is used.")
-                            .foregroundStyle(.red)
-                    } else {
-                        Text("The tag after the dash at the end of every new file and folder name.")
-                    }
-                }
-                Section {
                     TextField("ffprobe path", text: $settings.ffprobePath, prompt: Text("Automatic"))
                     LabeledContent("Found", value: FFProbe.locate(override: settings.ffprobePath)?.executable.path
                                    ?? "Not found – run \"brew install ffmpeg\"")
@@ -108,6 +92,8 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .tabItem { Label("Services", systemImage: "network") }
+            NamingSettings()
+                .tabItem { Label("Naming", systemImage: "textformat") }
         }
         .frame(width: 580, height: 520)
     }
@@ -171,5 +157,68 @@ private func pickFolder(start: String) -> URL? {
 struct TheTVDBAttribution: View {
     var body: some View {
         Link(TheTVDB.attribution, destination: TheTVDB.subscribe)
+    }
+}
+
+/// Which parts the scene names of new files contain, and the release group tag.
+private struct NamingSettings: View {
+    @Environment(AppSettings.self) private var settings
+
+    private static let movieSample = Quality(
+        resolution: "2160p", source: "UHD.BluRay", video: "HDR10.HEVC.10bit", audio: "TrueHD.7.1.Atmos", language: "German.DL",
+        parts: .init(hdr: "HDR10", videoCodec: "HEVC", bitDepth: "10bit", audioCodec: "TrueHD.Atmos", audioChannels: "7.1"))
+    private static let episodeSample = Quality(
+        resolution: "1080p", source: "BluRay", video: "AVC", audio: "DTS-HD.MA.5.1", language: "German.DL",
+        parts: .init(videoCodec: "AVC", audioCodec: "DTS-HD.MA", audioChannels: "5.1"))
+
+    var body: some View {
+        @Bindable var settings = settings
+        let builder = SceneNameBuilder(tag: settings.releaseTag, options: settings.sceneOptions)
+        Form {
+            Section {
+                LabeledContent("Movie") {
+                    Text(builder.movieName(title: "John Rambo", year: 2008, edition: "Extended", quality: Self.movieSample))
+                        .font(.caption).textSelection(.enabled)
+                }
+                LabeledContent("Episode") {
+                    Text(builder.episodeName(series: "Doctor Who", year: 2005, season: 1, episode: 1, title: "Rose",
+                                             quality: Self.episodeSample))
+                        .font(.caption).textSelection(.enabled)
+                }
+            } header: {
+                Text("Preview")
+            } footer: {
+                Text("Title, year and the episode code are always part of the name. Applies to new names only; files already in your library are recognized no matter how they are named.")
+            }
+            Section("Parts of the name") {
+                Toggle("Episode title", isOn: $settings.sceneOptions.episodeTitle)
+                Toggle("Edition (movies)", isOn: $settings.sceneOptions.edition)
+                Toggle("Language (German, German.DL)", isOn: $settings.sceneOptions.language)
+                Toggle("Resolution", isOn: $settings.sceneOptions.resolution)
+                Toggle("Source (BluRay, DVD)", isOn: $settings.sceneOptions.source)
+                Toggle("REMUX", isOn: $settings.sceneOptions.remux)
+                Toggle("HDR and bit depth", isOn: $settings.sceneOptions.hdrAndBitDepth)
+                Toggle("Video codec", isOn: $settings.sceneOptions.videoCodec)
+                Toggle("Audio codec", isOn: $settings.sceneOptions.audioCodec)
+                Toggle("Audio channels", isOn: $settings.sceneOptions.audioChannels)
+                Toggle("Release group tag", isOn: $settings.sceneOptions.releaseTag)
+                Button("Reset to Full Scene Name") { settings.sceneOptions = SceneNameOptions() }
+                    .disabled(settings.sceneOptions == SceneNameOptions())
+            }
+            Section {
+                TextField("Release group tag", text: $settings.releaseTagInput, prompt: Text("boe"))
+                    .disabled(!settings.sceneOptions.releaseTag)
+            } header: {
+                Text("Release group")
+            } footer: {
+                if SceneNameBuilder.validTag(settings.releaseTagInput) == nil {
+                    Text("Use letters and digits only, without the dash. Until then \"\(SceneNameBuilder.defaultTag)\" is used.")
+                        .foregroundStyle(.red)
+                } else {
+                    Text("The tag after the dash at the end of every new file and folder name.")
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 }

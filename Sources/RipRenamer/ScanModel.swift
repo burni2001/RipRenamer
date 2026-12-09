@@ -170,7 +170,8 @@ final class ScanModel {
 
     let renamer = Renamer(journalFolder: Renamer.defaultJournalFolder())
     /// Uses the release group tag from the settings.
-    var nameBuilder: SceneNameBuilder { SceneNameBuilder(tag: settingsRef?.releaseTag ?? SceneNameBuilder.defaultTag) }
+    var nameBuilder: SceneNameBuilder { SceneNameBuilder(tag: settingsRef?.releaseTag ?? SceneNameBuilder.defaultTag,
+                                                                        options: settingsRef?.sceneOptions ?? SceneNameOptions()) }
     /// True after a scan found files and before the next Match: Match is then the next step.
     var matchPending = false
 

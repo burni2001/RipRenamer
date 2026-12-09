@@ -7,8 +7,28 @@ public struct Quality: Sendable, Equatable {
     public var video: String
     public var audio: String?
     public var language: String?
+    /// The pieces of `video` and `audio`, for names that leave some of them out. Nil when built by hand.
+    public var parts: Parts?
 
-    public init(resolution: String?, source: String, video: String, audio: String?, language: String?) {
+    public struct Parts: Sendable, Equatable {
+        public var hdr: String?
+        public var videoCodec: String
+        public var bitDepth: String?
+        public var audioCodec: String?
+        public var audioChannels: String?
+
+        public init(hdr: String? = nil, videoCodec: String = "", bitDepth: String? = nil,
+                    audioCodec: String? = nil, audioChannels: String? = nil) {
+            self.hdr = hdr
+            self.videoCodec = videoCodec
+            self.bitDepth = bitDepth
+            self.audioCodec = audioCodec
+            self.audioChannels = audioChannels
+        }
+    }
+
+    public init(resolution: String?, source: String, video: String, audio: String?, language: String?, parts: Parts? = nil) {
+        self.parts = parts
         self.resolution = resolution
         self.source = source
         self.video = video
@@ -23,6 +43,10 @@ public struct Quality: Sendable, Equatable {
         video = Quality.videoLabel(main)
         audio = Quality.bestAudio(info.audio).map(Quality.audioLabel)
         language = Quality.languageLabel(info.audio)
+        let video = Quality.videoPieces(main)
+        let audio = Quality.bestAudio(info.audio).map(Quality.audioPieces)
+        parts = Parts(hdr: video.hdr, videoCodec: video.codec, bitDepth: video.bitDepth,
+                      audioCodec: audio?.codec, audioChannels: audio?.channels)
     }
 
     // MARK: - Video
@@ -45,7 +69,12 @@ public struct Quality: Sendable, Equatable {
     }
 
     static func videoLabel(_ video: VideoTrack?) -> String {
-        guard let video else { return "" }
+        let pieces = videoPieces(video)
+        return ([pieces.hdr] + [pieces.codec] + [pieces.bitDepth]).compactMap { $0 }.joined(separator: ".")
+    }
+
+    static func videoPieces(_ video: VideoTrack?) -> (hdr: String?, codec: String, bitDepth: String?) {
+        guard let video else { return (nil, "", nil) }
         let codec: String
         switch video.codec.lowercased() {
         case "hevc", "h265": codec = "HEVC"
@@ -55,11 +84,8 @@ public struct Quality: Sendable, Equatable {
         case "av1": codec = "AV1"
         default: codec = video.codec.uppercased()
         }
-        var parts: [String] = []
-        if let hdr = video.hdr { parts.append(hdr.rawValue) }
-        parts.append(codec)
-        if let depth = video.bitDepth, depth >= 10 { parts.append("\(depth)bit") }
-        return parts.joined(separator: ".")
+        let depth = video.bitDepth.flatMap { $0 >= 10 ? "\($0)bit" : nil }
+        return (video.hdr?.rawValue, codec, depth)
     }
 
     // MARK: - Audio
@@ -124,6 +150,16 @@ public struct Quality: Sendable, Equatable {
         default: name = track.codec.uppercased()
         }
         return [name, channels].filter { !$0.isEmpty }.joined(separator: ".") + suffix
+    }
+
+    /// Codec (with Atmos/DTS:X marker) and channel layout apart, e.g. ("DTS-HD.MA", "5.1").
+    static func audioPieces(_ track: AudioTrack) -> (codec: String, channels: String) {
+        let full = audioLabel(track)
+        let channels = channelLabel(track.channels)
+        guard !channels.isEmpty, let range = full.range(of: "." + channels) else { return (full, "") }
+        var codec = full
+        codec.removeSubrange(range)
+        return (codec, channels)
     }
 
     // MARK: - Language
