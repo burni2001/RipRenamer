@@ -268,4 +268,48 @@ import Testing
         #expect((scores[800 + 1] ?? 1) < 0.1 && (scores[4973481] ?? 1) < 0.1)
         #expect((evidence?.strength ?? 0) >= 0.9)
     }
+
+    // MARK: - 0.3.15 report: S9 box disc 6, 56:13 is "The Husbands of River Song"
+
+    @Test func specialsOnTheSameDayAreLinkedByTitle() {
+        let tmdb = TMDBSeries(tvID: 1, episodes: [
+            TMDBEpisode(season: 0, number: 127, runtime: 49, airDate: "2014-12-25", name: "Earth Conquest"),
+            TMDBEpisode(season: 0, number: 142, runtime: 60, airDate: "2014-12-25", name: "Last Christmas"),
+            TMDBEpisode(season: 0, number: 143, runtime: 13, airDate: "2014-12-25", name: "Doctor Who Extra: Last Christmas"),
+            TMDBEpisode(season: 0, number: 144, runtime: 20, airDate: "2015-12-25", name: "Doctor Who Extra: The Husbands of River Song"),
+            TMDBEpisode(season: 0, number: 148, runtime: 57, airDate: "2015-12-25", name: "The Husbands of River Song"),
+            TMDBEpisode(season: 0, number: 149, runtime: 61, airDate: "2016-12-25", name: "The Return of Doctor Mysterio")])
+        // German title shown, the original one kept.
+        var husbands = EpisodeInfo(id: 5427092, season: 0, number: 148, name: "Besuch bei River Song", runtime: 56, aired: "2015-12-25")
+        husbands.originalName = "The Husbands of River Song"
+        #expect(tmdb.episode(for: husbands)?.number == 148)
+        let christmas = EpisodeInfo(id: 5050459, season: 0, number: 142, name: "Last Christmas", runtime: 60, aired: "2014-12-25")
+        #expect(tmdb.episode(for: christmas)?.number == 142)
+        // Same day, no title that matches: no link instead of a guess.
+        let unknown = EpisodeInfo(id: 1, season: 0, number: 300, name: "Something else", aired: "2014-12-25")
+        #expect(tmdb.episode(for: unknown) == nil)
+        // A single special on its day needs no title.
+        let mysterio = EpisodeInfo(id: 2, season: 0, number: 149, name: "Die Rückkehr von Doctor Mysterio", aired: "2016-12-25")
+        #expect(tmdb.episode(for: mysterio)?.number == 149)
+        #expect(tmdb.applyRuntimes(to: [husbands]).first?.runtime == 57)
+    }
+
+    @Test func aPlacedSpecialWhoseLengthFitsIsTrustedWithoutCredits() {
+        var list = (1...12).map { number in
+            EpisodeInfo(id: 900 + number, season: 9, number: number, name: "E\(number)", runtime: number == 11 ? 55 : 46,
+                        aired: "2015-10-\(String(format: "%02d", number))")
+        }
+        list.append(EpisodeInfo(id: 5427092, season: 0, number: 148, name: "Besuch bei River Song", runtime: 57, aired: "2015-12-25",
+                                airsAfterSeason: 9))
+        list.append(EpisodeInfo(id: 5486819, season: 0, number: 144, name: "Extra", runtime: 20, aired: "2015-12-25", airsAfterSeason: 9))
+        list.append(EpisodeInfo(id: 5600000, season: 0, number: 149, name: "Mysterio", runtime: 61, aired: "2016-12-25",
+                                airsAfterSeason: 10))
+        // Credits read nothing useful: a 1 % lead for another special.
+        let weak = ImageEvidence.FileEvidence(similarity: [5600000: 1, 904: 0.97, 903: 0.97], strength: 0.01)
+        let file = EpisodeFile(id: "t01", disc: 6, titleIndex: 1, duration: 56.2 * 60)
+        let result = EpisodeAssigner.assign(files: [file], season: 9, episodes: list, images: ["t01": weak])
+        #expect(result["t01"]?.episode?.id == 5427092)
+        #expect((result["t01"]?.confidence ?? 0) >= 0.7)
+        #expect(!(result["t01"]?.notes.contains { $0.contains("point to another") || $0.contains("different episode") } ?? true))
+    }
 }

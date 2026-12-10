@@ -71,6 +71,17 @@ public struct EpisodeInfo: Sendable, Equatable, Identifiable {
     public var airsAfterSeason: Int?
     /// The runtime of the other source when TheTVDB and TMDB disagree: either may be the wrong one.
     public var altRuntime: Int?
+    /// The title in TheTVDB's original language when `name` is a translation.
+    public var originalName: String?
+
+    /// Titles to compare with another source: the shown one and the original.
+    public var allNames: [String] { [name, originalName].compactMap { $0 }.filter { !$0.isEmpty } }
+
+    /// Whether TheTVDB places this special in the season ("airs before season N+1, episode 1" counts too).
+    public func isPlaced(inSeason number: Int) -> Bool {
+        airsBeforeSeason == number || airsAfterSeason == number
+            || (airsBeforeSeason == number + 1 && (airsBeforeEpisode ?? 1) <= 1)
+    }
 
     /// The listed runtime (of either source) that is closest to the given length in minutes.
     public func runtime(near minutes: Double) -> Int? {
@@ -148,7 +159,10 @@ public actor TVDBClient: SeriesDatabase {
                                uniquingKeysWith: { first, _ in first })
         return base.map { episode in
             var episode = episode
-            if let name = names[episode.id]?.nilIfBlank { episode.name = name }
+            if let name = names[episode.id]?.nilIfBlank {
+                if name != episode.name { episode.originalName = episode.name }
+                episode.name = name
+            }
             return episode
         }
     }

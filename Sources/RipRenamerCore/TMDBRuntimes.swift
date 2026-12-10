@@ -42,7 +42,12 @@ public struct TMDBSeries: Sendable, Equatable {
     public func episode(for episode: EpisodeInfo) -> TMDBEpisode? {
         if episode.season == 0 {
             guard let aired = episode.aired?.prefix(10), aired.count == 10 else { return nil }
-            return episodes.first { $0.season == 0 && $0.airDate?.prefix(10) == aired }
+            let sameDay = episodes.filter { $0.season == 0 && $0.airDate?.prefix(10) == aired }
+            if sameDay.count <= 1 { return sameDay.first }
+            // Several specials on one day (the episode and its "Extra" show): only a matching title links them.
+            let titles = Set(episode.allNames.map(CreditMatcher.normalize))
+            let named = sameDay.filter { tmdb in tmdb.name.map { titles.contains(CreditMatcher.normalize($0)) } ?? false }
+            return named.count == 1 ? named[0] : nil
         }
         let byNumber = episodes.first { $0.season == episode.season && $0.number == episode.number }
         // TheTVDB and TMDB sometimes number a season differently. When the air date of the numbered episode
@@ -67,10 +72,10 @@ public struct TMDBSeries: Sendable, Equatable {
         for info in list { if let day = info.aired.flatMap({ Self.day($0) }) { tvdbByDay[day, default: []].append(info) } }
         func byTitle(_ info: EpisodeInfo) -> TMDBEpisode? {
             let special = info.season == 0
-            let title = info.name.map(CreditMatcher.normalize) ?? ""
-            guard title.count >= 4 else { return nil }
+            let titles = Set(info.allNames.map(CreditMatcher.normalize).filter { $0.count >= 4 })
+            guard !titles.isEmpty else { return nil }
             let named = episodes.filter { ($0.season == 0) == special && !used.contains(key($0))
-                && ($0.name.map(CreditMatcher.normalize) ?? "") == title }
+                && titles.contains($0.name.map(CreditMatcher.normalize) ?? "") }
             if named.count == 1 { return named[0] }
             return named.first { $0.season == info.season && $0.number == info.number }
         }

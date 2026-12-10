@@ -257,7 +257,7 @@ public enum EpisodeAssigner {
                 confidence = min(confidence, 0.55)
                 notes.append("Credits and frames don't single out an episode; this rests on disc order and length")
             }
-            if let image = part.image, image < 0.5 {
+            if let image = part.image, image < 0.5, (images[file.id]?.strength ?? 0) >= 0.3 {
                 let better = parts[fileIndex].contains { ($0.image ?? 0) >= 0.99 }
                 if better {
                     confidence = min(confidence, 0.5)
@@ -277,7 +277,7 @@ public enum EpisodeAssigner {
             if let image = part.image, let strength = images[file.id]?.strength {
                 if image >= 0.99 && strength >= 0.3 {
                     notes.append("Credits or frames point to this episode")
-                } else if image < 0.5 {
+                } else if image < 0.5, strength >= 0.3 {
                     notes.append("Credits and frames point to another episode")
                 }
             } else {
@@ -326,6 +326,16 @@ public enum EpisodeAssigner {
                 notes.append("Frames put the parts in the opposite order of the disc: check which part is which")
             }
 
+            // A special that TheTVDB places in this season, whose length fits, with only rivals whose length does not
+            // fit: weak credits or frames and the disc order of the rivals don't make it doubtful.
+            if episode.season == 0, season != 0, episode.isPlaced(inSeason: season), part.runtime >= 1,
+               (images[file.id]?.strength ?? 0) < 0.3 || (part.image ?? 0) >= 0.99 {
+                let rivals = scores[fileIndex].enumerated().filter { $0.offset != episodeIndex && $0.element >= score - 0.15 }
+                if rivals.allSatisfy({ parts[fileIndex][$0.offset].runtime < 1 }) {
+                    confidence = max(confidence, 0.7)
+                    notes.append("Special placed in this season by TheTVDB; its length fits")
+                }
+            }
             // Credits can't make up for a length that is clearly off: the match is only a suggestion then.
             if let runtime = episode.runtime(near: file.duration / 60), runtime > 0, file.duration > 0 {
                 let minutes = file.duration / 60
