@@ -69,10 +69,18 @@ public struct EpisodeInfo: Sendable, Equatable, Identifiable {
     public var airsBeforeSeason: Int?
     public var airsBeforeEpisode: Int?
     public var airsAfterSeason: Int?
+    /// The runtime of the other source when TheTVDB and TMDB disagree: either may be the wrong one.
+    public var altRuntime: Int?
+
+    /// The listed runtime (of either source) that is closest to the given length in minutes.
+    public func runtime(near minutes: Double) -> Int? {
+        [runtime, altRuntime].compactMap { $0 }.filter { $0 > 0 }.min { abs(Double($0) - minutes) < abs(Double($1) - minutes) }
+    }
 
     public init(id: Int, season: Int, number: Int, name: String? = nil, runtime: Int? = nil, aired: String? = nil,
                 imageURL: URL? = nil, airsBeforeSeason: Int? = nil, airsBeforeEpisode: Int? = nil,
-                airsAfterSeason: Int? = nil) {
+                airsAfterSeason: Int? = nil, altRuntime: Int? = nil) {
+        self.altRuntime = altRuntime
         self.airsBeforeSeason = airsBeforeSeason
         self.airsBeforeEpisode = airsBeforeEpisode
         self.airsAfterSeason = airsAfterSeason

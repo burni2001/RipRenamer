@@ -913,7 +913,8 @@ final class ScanModel {
                                                     uniquingKeysWith: { first, _ in first }))
         let result = EpisodeAssigner.assign(files: files, season: group.season, episodes: group.episodes,
                                             images: group.evidence.filter { memberPaths.contains($0.key) },
-                                            outliers: outliers)
+                                            outliers: outliers,
+                                            userEpisodes: Set(members.filter { kindOverrides[$0.url] == .episode }.map { $0.url.path }))
         for item in members {
             let assignment = result[item.url.path]
             var confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)

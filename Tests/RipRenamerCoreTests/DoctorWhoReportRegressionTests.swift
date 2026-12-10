@@ -220,4 +220,52 @@ import Testing
         #expect(record.episode?.airsBeforeSeason == 7 && record.episode?.airsBeforeEpisode == 1)
         #expect(record.episode?.airsAfterSeason == nil)
     }
+
+    // MARK: - 0.3.14 report: S8 box disc 6, 60:23 is the Christmas special "Last Christmas"
+
+    private func seasonEight() -> [EpisodeInfo] {
+        var list = (1...12).map { number in
+            EpisodeInfo(id: 800 + number, season: 8, number: number, name: "E\(number)", runtime: 45,
+                        aired: "2014-09-\(String(format: "%02d", number))")
+        }
+        // TheTVDB says 60 min, TMDB 49: the merged list keeps TMDB's and remembers the other.
+        list.append(EpisodeInfo(id: 5050459, season: 0, number: 142, name: "Last Christmas", runtime: 49, aired: "2014-12-25",
+                                airsBeforeSeason: 9, airsBeforeEpisode: 1, altRuntime: 60))
+        list.append(EpisodeInfo(id: 4973481, season: 0, number: 131, name: "Into the Dalek", runtime: 11, aired: "2014-08-30",
+                                airsBeforeSeason: 8, airsBeforeEpisode: 3))
+        return list
+    }
+
+    @Test func eitherSourceRuntimeMayFitTheFile() {
+        let file = EpisodeFile(id: "t00", disc: 6, titleIndex: 0, duration: 60.38 * 60)
+        let result = EpisodeAssigner.assign(files: [file], season: 8, episodes: seasonEight())
+        #expect(result["t00"]?.likelyExtra == false)
+        #expect(!(result["t00"]?.notes.contains { $0.hasPrefix("Length") } ?? false))
+        #expect(EpisodeInfo(id: 1, season: 0, number: 1, runtime: 49, altRuntime: 60).runtime(near: 60) == 60)
+    }
+
+    @Test func aFileTheUserCalledAnEpisodeIsNotCalledAnExtra() {
+        // Nothing fits by length or credits; the user said it is an episode.
+        let file = EpisodeFile(id: "t00", disc: 6, titleIndex: 0, duration: 90 * 60)
+        let flagged = EpisodeAssigner.assign(files: [file], season: 8, episodes: seasonEight())
+        #expect(flagged["t00"]?.likelyExtra == true)
+        let declared = EpisodeAssigner.assign(files: [file], season: 8, episodes: seasonEight(), userEpisodes: ["t00"])
+        #expect(declared["t00"]?.likelyExtra == false)
+    }
+
+    @Test func namesInManyCreditsCountLittle() {
+        let leads = ["Peter Capaldi", "Jenna Coleman"]
+        var credits: [Int: CreditMatcher.Credits] = [:]
+        for number in 1...12 { credits[800 + number] = .init(guests: leads) }
+        credits[5050459] = .init(directors: ["Paul Wilmshurst"], guests: leads)
+        credits[4973481] = .init(guests: leads)
+        let scores = CreditMatcher.scores(text: ["Peter Capaldi", "Jenna Coleman", "Paul Wilmshurst"], credits: credits)
+        let evidence = CreditMatcher.evidence(scores)
+        #expect(evidence != nil)
+        let best = scores.max { $0.value < $1.value }
+        #expect(best?.key == 5050459)
+        // The leads add next to nothing: the director's points decide.
+        #expect((scores[800 + 1] ?? 1) < 0.1 && (scores[4973481] ?? 1) < 0.1)
+        #expect((evidence?.strength ?? 0) >= 0.9)
+    }
 }

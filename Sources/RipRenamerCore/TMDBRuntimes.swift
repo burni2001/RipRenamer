@@ -127,7 +127,10 @@ public struct TMDBSeries: Sendable, Equatable {
     public func applyRuntimes(to list: [EpisodeInfo]) -> [EpisodeInfo] {
         list.map { info in
             var info = info
-            if let runtime = episode(for: info)?.runtime, runtime > 0 { info.runtime = runtime }
+            if let runtime = episode(for: info)?.runtime, runtime > 0 {
+                if let old = info.runtime, old > 0, old != runtime { info.altRuntime = old }
+                info.runtime = runtime
+            }
             return info
         }
     }

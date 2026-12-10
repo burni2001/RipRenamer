@@ -48,24 +48,27 @@ public enum EpisodeAssigner {
 
     public static func assign(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
                               images rawImages: [String: ImageEvidence.FileEvidence] = [:],
-                              outliers: [String: String] = [:]) -> [String: EpisodeAssignment] {
+                              outliers: [String: String] = [:],
+                              userEpisodes: Set<String> = []) -> [String: EpisodeAssignment] {
         // Files that differ clearly from the rest of the batch (other audio languages) are likely extras:
         // they get no episode, so they don't take one from a real episode.
         if !outliers.isEmpty {
             var result = assign(files: files.filter { outliers[$0.id] == nil }, season: season, episodes: episodes,
-                                images: rawImages.filter { outliers[$0.key] == nil })
+                                images: rawImages.filter { outliers[$0.key] == nil }, userEpisodes: userEpisodes)
             for (id, reason) in outliers where files.contains(where: { $0.id == id }) {
                 result[id] = EpisodeAssignment(episode: nil, confidence: 0, notes: [reason], likelyExtra: true)
             }
             return result
         }
         let images = removingHubs(rawImages)
-        let first = assignPass(files: files, season: season, episodes: episodes, images: images, offset: 0)
+        let first = assignPass(files: files, season: season, episodes: episodes, images: images, offset: 0,
+                               userEpisodes: userEpisodes)
         // Titles missing from the folder (moved away, ripped elsewhere) shift every disc position.
         // Files that credits or frames pinned down show the shift; the others are then judged by it.
         let offset = estimatedOffset(files: files, season: season, episodes: episodes, images: images, assigned: first)
         guard offset != 0 else { return first }
-        return assignPass(files: files, season: season, episodes: episodes, images: images, offset: offset)
+        return assignPass(files: files, season: season, episodes: episodes, images: images, offset: offset,
+                          userEpisodes: userEpisodes)
     }
 
     /// An episode that comes out on top for three or more files (a two-parter with the whole staff in its credits,
@@ -116,7 +119,8 @@ public enum EpisodeAssigner {
     }
 
     private static func assignPass(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
-                                   images: [String: ImageEvidence.FileEvidence], offset: Int) -> [String: EpisodeAssignment] {
+                                   images: [String: ImageEvidence.FileEvidence], offset: Int,
+                                   userEpisodes: Set<String> = []) -> [String: EpisodeAssignment] {
         var result: [String: EpisodeAssignment] = [:]
         let specialsDisc = season == 0
         let seasonEpisodes = episodes.filter { $0.season == season && season != 0 }.sorted { $0.number < $1.number }
@@ -161,7 +165,7 @@ public enum EpisodeAssigner {
                     ?? ((evidence?.strength ?? 0) >= 0.5 ? 0.2 : nil)
                 // Listed runtimes are often off (TheTVDB especially, for specials). Credits or frames that
                 // clearly point to one episode outweigh a length mismatch.
-                if let image, image >= 0.99, (evidence?.strength ?? 0) >= 0.5, let listed = episode.runtime, listed > 0,
+                if let image, image >= 0.99, (evidence?.strength ?? 0) >= 0.5, let listed = episode.runtime(near: file.duration / 60), listed > 0,
                    file.duration / 60 / Double(listed) > 0.6, file.duration / 60 / Double(listed) < 1.6 {
                     runtime = max(runtime, 0.6)
                 }
@@ -283,11 +287,11 @@ public enum EpisodeAssigner {
                 }
             }
             let pointsHere = (part.image ?? 0) >= 0.99 && (images[file.id]?.strength ?? 0) >= 0.5
-            if part.runtime < 1, part.runtime > 0, !pointsHere, let runtime = episode.runtime {
+            if part.runtime < 1, part.runtime > 0, !pointsHere, let runtime = episode.runtime(near: file.duration / 60) {
                 confidence = min(confidence, 0.6)
                 notes.append("Length \(Int((file.duration / 60).rounded())) min, listed runtime \(runtime) min")
             }
-            if part.runtime == 0, let runtime = episode.runtime {
+            if part.runtime == 0, let runtime = episode.runtime(near: file.duration / 60) {
                 confidence = min(confidence, 0.4)
                 notes.append("Length \(Int((file.duration / 60).rounded())) min, listed runtime \(runtime) min")
             }
@@ -323,7 +327,7 @@ public enum EpisodeAssigner {
             }
 
             // Credits can't make up for a length that is clearly off: the match is only a suggestion then.
-            if let runtime = episode.runtime, runtime > 0, file.duration > 0 {
+            if let runtime = episode.runtime(near: file.duration / 60), runtime > 0, file.duration > 0 {
                 let minutes = file.duration / 60
                 let diff = abs(minutes - Double(runtime))
                 if diff > lengthMisfit(Double(runtime)) {
@@ -336,11 +340,12 @@ public enum EpisodeAssigner {
             // A file that fits no episode is probably an extra that was ripped by mistake.
             let own = images[file.id]
             let supported = (part.image ?? 0) >= 0.99 && (own?.strength ?? 0) >= 0.3
-            let lengthOff = part.runtime == 0 && episode.runtime != nil
+            let lengthOff = part.runtime == 0 && episode.runtime(near: file.duration / 60) != nil
             let othersHaveEvidence = images.keys.filter { $0 != file.id }.count >= 2
             let unconfirmed = own == nil && othersHaveEvidence && part.runtime < 1
             var likelyExtra = false
-            if !supported && (lengthOff || unconfirmed) {
+            // A file the user declared an episode is never called an extra.
+            if !supported && (lengthOff || unconfirmed) && !userEpisodes.contains(file.id) {
                 likelyExtra = true
                 confidence = min(confidence, 0.3)
                 notes.append("Looks like an extra: "
@@ -368,7 +373,7 @@ public enum EpisodeAssigner {
     }
 
     static func runtimeScore(file: EpisodeFile, episode: EpisodeInfo) -> Double {
-        guard let runtime = episode.runtime, runtime > 0, file.duration > 0 else { return 0.6 }
+        guard let runtime = episode.runtime(near: file.duration / 60), file.duration > 0 else { return 0.6 }
         let diff = abs(file.duration / 60 - Double(runtime))
         if diff <= runtimeTolerance { return 1 }
         if diff <= runtimeTolerance * 2 { return 0.3 }
@@ -430,14 +435,14 @@ public enum EpisodeAssigner {
         // A file that fits no episode of the season by length may be a special from any time (a Christmas
         // special of the year before, in the box of the next season): the specials of that length compete too.
         let known = Set(specials.map(\.id))
-        let runtimes = seasonEpisodes.compactMap(\.runtime).filter { $0 > 0 }
+        let runtimes = seasonEpisodes.flatMap { [$0.runtime, $0.altRuntime] }.compactMap { $0 }.filter { $0 > 0 }
         if !runtimes.isEmpty {
             for duration in durations where duration > 0 {
                 let minutes = duration / 60
                 guard !runtimes.contains(where: { abs(Double($0) - minutes) <= lengthMisfit(Double($0)) }) else { continue }
                 for episode in episodes where episode.season == 0 && !known.contains(episode.id)
                     && !specials.contains(where: { $0.id == episode.id }) {
-                    guard let runtime = episode.runtime, runtime >= 20,
+                    guard let runtime = episode.runtime(near: minutes), runtime >= 20,
                           abs(Double(runtime) - minutes) <= max(3, minutes * 0.1) else { continue }
                     specials.append(episode)
                 }

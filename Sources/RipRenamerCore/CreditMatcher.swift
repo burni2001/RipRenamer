@@ -31,10 +31,14 @@ public enum CreditMatcher {
             for name in usable.keys { episodesPerName[name, default: 0] += 1 }
         }
         var result: [Int: Double] = [:]
+        // A name in many of the candidates' credits (the lead actors, the show runner) hardly tells them apart.
+        let total = Double(max(weighted.count, 1))
         for (id, names) in weighted {
             var score = 0.0
             for (name, weight) in names where haystack.contains(" " + name + " ") {
-                score += weight / Double(episodesPerName[name] ?? 1)
+                let count = Double(episodesPerName[name] ?? 1)
+                let common = weighted.count >= 6 && count >= 3 && count / total >= 0.3
+                score += weight / count * (common ? 0.1 : 1)
             }
             result[id] = score
         }
