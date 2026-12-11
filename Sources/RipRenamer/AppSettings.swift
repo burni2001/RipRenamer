@@ -29,6 +29,8 @@ final class AppSettings {
     /// Series root that gets new series folders. Empty: the root with the most free space.
     var newSeriesRoot: String { didSet { defaults.set(newSeriesRoot, forKey: Keys.newSeriesRoot) } }
     /// Look for a new release at most once a day when the app starts.
+    /// Scan the inbox folder when the app starts.
+    var scanAtLaunch: Bool { didSet { defaults.set(scanAtLaunch, forKey: Keys.scanAtLaunch) } }
     var autoCheckUpdates: Bool { didSet { defaults.set(autoCheckUpdates, forKey: Keys.autoUpdates) } }
     var lastUpdateCheck: Date? { didSet { defaults.set(lastUpdateCheck, forKey: Keys.lastUpdateCheck) } }
 
@@ -70,6 +72,7 @@ final class AppSettings {
         releaseTagInput = defaults.string(forKey: Keys.releaseTag) ?? SceneNameBuilder.defaultTag
         sceneOptions = defaults.data(forKey: Keys.sceneOptions).flatMap { try? JSONDecoder().decode(SceneNameOptions.self, from: $0) }
             ?? SceneNameOptions()
+        scanAtLaunch = defaults.object(forKey: Keys.scanAtLaunch) as? Bool ?? true
         autoCheckUpdates = defaults.object(forKey: Keys.autoUpdates) as? Bool ?? true
         lastUpdateCheck = defaults.object(forKey: Keys.lastUpdateCheck) as? Date
         if let keys = credentials.load() {
@@ -106,6 +109,7 @@ final class AppSettings {
         static let releaseTag = "releaseTag"
         static let sceneOptions = "sceneNameOptions"
         static let autoUpdates = "autoCheckUpdates"
+        static let scanAtLaunch = "scanAtLaunch"
         static let lastUpdateCheck = "lastUpdateCheck"
         static let tmdbAccount = "tmdb-api-key"
         static let tvdbAccount = "tvdb-api-key"

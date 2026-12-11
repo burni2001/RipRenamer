@@ -11,6 +11,7 @@ struct SettingsView: View {
             Form {
                 Section("Inbox") {
                     FolderField(title: "MakeMKV rips", path: $settings.inboxFolder)
+                    Toggle("Scan inbox on launch", isOn: $settings.scanAtLaunch)
                 }
                 Section("Library") {
                     FolderList(title: "Movies", paths: $settings.movieFolders)

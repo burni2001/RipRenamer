@@ -1157,6 +1157,22 @@ final class ScanModel {
 
     // MARK: - Apply / Undo
 
+    @ObservationIgnored private var launchScanDone = false
+
+    /// Scans the inbox folder once when the app starts. A folder that is not there (volume not mounted)
+    /// is skipped with a note in the status line, not an error.
+    func scanAtLaunch(settings: AppSettings) {
+        guard !launchScanDone else { return }
+        launchScanDone = true
+        guard settings.scanAtLaunch, items.isEmpty, !isScanning else { return }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: settings.inboxFolder, isDirectory: &isDirectory), isDirectory.boolValue else {
+            statusText = "Inbox folder not available (volume not mounted?): scan skipped"
+            return
+        }
+        startScan(settings: settings)
+    }
+
     /// At start: a run whose journal still says "in progress" was cut off (crash, kill, power loss).
     /// Tell the user what is left and offer to delete the unfinished ".partial" copies.
     func checkInterruptedRuns() {
