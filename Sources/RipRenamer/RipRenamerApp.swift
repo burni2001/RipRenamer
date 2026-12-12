@@ -37,6 +37,8 @@ struct RipRenamerApp: App {
                 }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
                 .disabled(model.isScanning || model.isMatching)
+                Button("Rip Discs in Terminal…") { RipLauncher.start(inbox: settings.inboxFolder) }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Scan Inbox") { model.startScan(settings: settings) }
                     .keyboardShortcut("r")
                     .disabled(model.isScanning)

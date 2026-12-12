@@ -1,0 +1,214 @@
+#!/bin/bash
+# autorip.sh – rippt automatisch jede eingelegte Disc mit MakeMKV und wirft sie danach aus.
+#
+# Aufruf:   ./autorip.sh [Mindestlänge in Sekunden]
+# Beispiel: ./autorip.sh 300
+# Beenden:  Ctrl+C
+#
+# Alle MKV-Dateien landen direkt in $OUTDIR (keine Unterordner).
+# Hinweis: Das Terminal (bzw. iTerm) braucht Festplattenvollzugriff,
+# dann fragt macOS nicht mehr bei jedem Titel nach.
+
+MAKEMKVCON="${MAKEMKVCON:-/Applications/MakeMKV.app/Contents/MacOS/makemkvcon}"
+# VOLUME leer lassen (VOLUME=), wenn der Zielordner nicht auf einer externen Platte liegt.
+VOLUME="${VOLUME-/Volumes/Medien3}"
+OUTDIR="${OUTDIR:-$VOLUME/Rips}"
+MINLENGTH="${1:-600}"      # Titel kürzer als 10 Minuten (Menüs, Trailer) überspringen
+POLL=10                    # Sekunden zwischen den Prüfungen auf eine neue Disc
+STALL_LIMIT="${STALL_LIMIT:-600}"  # Abbruch, wenn so viele Sekunden lang nichts geschrieben wird
+STALL_CHECK="${STALL_CHECK:-30}"   # Sekunden zwischen den Hänger-Prüfungen
+LOG="${LOG:-$HOME/Library/Logs/autorip.log}"
+
+# MakeMKV-Laufwerkszustände (Robot-Modus)
+STATE_INSERTED=2
+
+if [ ! -x "$MAKEMKVCON" ]; then
+  echo "makemkvcon nicht gefunden: $MAKEMKVCON" >&2
+  exit 1
+fi
+
+# Ohne diese Prüfung würde mkdir bei nicht eingehängter Platte
+# einen Ordner auf der Systemplatte unter /Volumes anlegen.
+volume_ok() {
+  [ -z "$VOLUME" ] && return 0
+  [ -d "$VOLUME" ] && mount | grep -q " on $VOLUME ("
+}
+if ! volume_ok; then
+  echo "Die Platte $VOLUME ist nicht angeschlossen." >&2
+  exit 1
+fi
+mkdir -p "$OUTDIR" || exit 1
+
+log() {
+  echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"
+}
+
+notify() {
+  osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1
+}
+
+# Gibt für das erste Laufwerk mit eingelegter Disc aus: index|label|device
+find_disc() {
+  "$MAKEMKVCON" -r --cache=1 info disc:9999 2>/dev/null |
+    awk -F'"' -v want="$STATE_INSERTED" '
+      /^DRV:/ {
+        split(substr($1, 5), a, ",")       # a[1]=Index, a[2]=Zustand
+        if (a[2] == want) { print a[1] "|" $4 "|" $6; exit }
+      }'
+}
+
+# Zustand eines bestimmten Laufwerks
+drive_state() {
+  "$MAKEMKVCON" -r --cache=1 info disc:9999 2>/dev/null |
+    awk -F'"' -v idx="$1" '
+      /^DRV:/ { split(substr($1, 5), a, ","); if (a[1] == idx) { print a[2]; exit } }'
+}
+
+eject_disc() {
+  local dev="${1/rdisk/disk}"
+  if [ -n "$dev" ] && diskutil eject "$dev" >/dev/null 2>&1; then
+    return 0
+  fi
+  drutil eject >/dev/null 2>&1
+}
+
+wait_for_removal() {
+  while [ "$(drive_state "$1")" = "$STATE_INSERTED" ]; do
+    sleep "$POLL"
+  done
+}
+
+mkpid=""
+trap 'echo; [ -n "$mkpid" ] && kill -TERM "$mkpid" 2>/dev/null; log "Beendet."; exit 0' INT TERM
+
+# Mac nicht einschlafen lassen, solange das Skript läuft
+caffeinate -i -w $$ &
+
+log "Warte auf Discs … (Ziel: $OUTDIR, Mindestlänge: ${MINLENGTH}s, Beenden mit Ctrl+C)"
+
+while true; do
+  info="$(find_disc)"
+  if [ -z "$info" ]; then
+    sleep "$POLL"
+    continue
+  fi
+
+  IFS='|' read -r idx label dev <<<"$info"
+  [ -z "$label" ] && label="DISC"
+
+  if ! volume_ok; then
+    log "FEHLER: $VOLUME ist nicht angeschlossen. Disc bleibt drin."
+    notify "MakeMKV – Fehler" "$VOLUME ist nicht angeschlossen"
+    wait_for_removal "$idx"
+    continue
+  fi
+
+  # Zuerst in einen versteckten Arbeitsordner auf derselben Platte rippen,
+  # danach die fertigen Dateien direkt nach $OUTDIR verschieben (geht sofort).
+  target="$OUTDIR/.autorip-tmp"
+  rm -rf "$target"
+  mkdir -p "$target"
+
+  log "Disc erkannt: \"$label\" in Laufwerk $idx ($dev) → $OUTDIR"
+  start=$(date +%s)
+
+  # Rippen im Hintergrund; MakeMKV-Meldungen lesbar anzeigen und mitloggen
+  "$MAKEMKVCON" -r --progress=-same --minlength="$MINLENGTH" \
+      mkv "disc:$idx" all "$target" \
+      > >(awk -F'"' -v logf="$LOG" -v start="$start" '
+          function now() { srand(); return srand() }
+          function clock(sec,   h, m) {
+            h = int(sec / 3600); m = int((sec % 3600) / 60); sec = sec % 60
+            return sprintf("%d:%02d:%02d", h, m, sec)
+          }
+          /^MSG:/ { printf "\r\033[K    %s\n", $2; print "    " $2 >> logf; fflush(logf); lastpct = -1; next }
+          /^PRGV:/ {
+            split(substr($0, 6), p, ",")        # p[2]=gesamt, p[3]=Maximum
+            if (p[3] <= 0) next
+            frac = p[2] / p[3]
+            pct = int(frac * 100)
+            t = now(); el = t - start
+            if (pct == lastpct && t == lastt) next
+            lastpct = pct; lastt = t
+            n = int(frac * 30); bar = ""
+            for (i = 0; i < 30; i++) bar = bar (i < n ? "█" : "░")
+            eta = (frac >= 0.01 && el >= 15) ? "~" clock(el / frac - el) : "…"
+            printf "\r\033[K  %s %3d%%  Laufzeit %s  Restzeit %s", bar, pct, clock(el), eta
+            fflush()
+          }
+          END { printf "\r\033[K" }') 2>&1 &
+  mkpid=$!
+
+  # Hänger-Schutz: wächst der Arbeitsordner STALL_LIMIT Sekunden lang nicht,
+  # wird MakeMKV abgebrochen (z. B. bei einer zerkratzten Stelle auf der Disc).
+  stalled=0
+  last_size=-1
+  last_change=$(date +%s)
+  while kill -0 "$mkpid" 2>/dev/null; do
+    sleep "$STALL_CHECK"
+    kill -0 "$mkpid" 2>/dev/null || break
+    size=$(du -sk "$target" 2>/dev/null | cut -f1)
+    now=$(date +%s)
+    if [ "$size" != "$last_size" ]; then
+      last_size=$size
+      last_change=$now
+    elif [ $((now - last_change)) -ge "$STALL_LIMIT" ]; then
+      stalled=1
+      log "HÄNGER: seit $((STALL_LIMIT / 60)) Min. wird nichts mehr geschrieben (Disc beschädigt/verschmutzt?). Breche ab …"
+      kill -TERM "$mkpid" 2>/dev/null
+      for _ in 1 2 3 4 5 6; do
+        sleep 5
+        kill -0 "$mkpid" 2>/dev/null || break
+      done
+      if kill -0 "$mkpid" 2>/dev/null; then
+        kill -KILL "$mkpid" 2>/dev/null
+        log "MakeMKV reagiert nicht – warte, bis das Laufwerk den Lesevorgang aufgibt …"
+      fi
+      break
+    fi
+  done
+  wait "$mkpid"
+  rc=$?
+  mkpid=""
+
+  # Bei einem Hänger ist die zuletzt geschriebene Datei unvollständig
+  partial=""
+  if [ "$stalled" -eq 1 ]; then
+    partial="$(ls -t "$target"/*.mkv 2>/dev/null | head -n 1)"
+  fi
+
+  mins=$(( ($(date +%s) - start) / 60 ))
+  # Fertige Dateien nach $OUTDIR verschieben; nichts überschreiben
+  count=0
+  for f in "$target"/*.mkv; do
+    [ -f "$f" ] || continue
+    name="$(basename "$f")"
+    if [ "$f" = "$partial" ]; then
+      name="${name%.mkv}_UNVOLLSTAENDIG.mkv"
+      log "    Unvollständig: $name"
+    fi
+    dest="$OUTDIR/$name"
+    if [ -e "$dest" ]; then
+      dest="$OUTDIR/${name%.mkv}_$(date '+%Y%m%d-%H%M%S').mkv"
+    fi
+    mv "$f" "$dest" && count=$((count + 1)) && log "    → $(basename "$dest")"
+  done
+  rm -rf "$target"
+
+  if [ "$stalled" -eq 1 ]; then
+    log "ABGEBROCHEN bei \"$label\" wegen Hänger ($count Dateien gesichert). Disc bleibt drin – bitte reinigen."
+    notify "MakeMKV – Hänger" "$label: Lesefehler, Rip abgebrochen"
+  elif [ "$rc" -eq 0 ] && [ "$count" -gt 0 ]; then
+    log "Fertig: \"$label\" – $count Titel in $mins Min. Werfe Disc aus."
+    notify "MakeMKV" "Fertig: $label ($count Titel)"
+    eject_disc "$dev"
+  else
+    log "FEHLER bei \"$label\" (Exit-Code $rc, $count Dateien). Disc bleibt drin – bitte prüfen."
+    notify "MakeMKV – Fehler" "$label konnte nicht gerippt werden"
+  fi
+
+  # Erst weitermachen, wenn die Disc entnommen wurde (verhindert doppeltes Rippen)
+  log "Warte, bis die Disc entnommen wird …"
+  wait_for_removal "$idx"
+  log "Bereit für die nächste Disc."
+done

@@ -94,6 +94,8 @@ struct SettingsView: View {
             .tabItem { Label("Services", systemImage: "network") }
             NamingSettings()
                 .tabItem { Label("Naming", systemImage: "textformat") }
+            RipSettingsView()
+                .tabItem { Label("Ripping", systemImage: "opticaldisc") }
         }
         .frame(width: 580, height: 520)
     }
