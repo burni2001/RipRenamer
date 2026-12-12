@@ -311,6 +311,7 @@ struct ContentView: View {
                   : "Rename the checked files"))
         }
         if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
+        ToolbarItem(placement: .primaryAction) { RipToolbarItem() }
         ToolbarItem(placement: .primaryAction) {
             Button {
                 withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .default) { showInspector.toggle() }

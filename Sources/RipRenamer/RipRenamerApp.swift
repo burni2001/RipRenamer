@@ -6,6 +6,7 @@ import RipRenamerCore
 struct RipRenamerApp: App {
     @State private var settings = AppSettings()
     @State private var model = ScanModel()
+    @State private var ripMonitor = RipMonitor.shared
 
     init() {
         // Started via "swift run", the binary is no regular app yet: give it a Dock icon and focus.
@@ -39,6 +40,10 @@ struct RipRenamerApp: App {
                 .disabled(model.isScanning || model.isMatching)
                 Button("Rip Discs in Terminal…") { RipLauncher.start(inbox: settings.inboxFolder) }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
+                    .disabled(RipLauncher.locate(override: UserDefaults.standard.string(forKey: "makemkvconPath") ?? "") == nil
+                              || ripMonitor.isRunning)
+                Button("Stop Ripping") { ripMonitor.stop() }
+                    .disabled(!ripMonitor.isRunning || ripMonitor.isStopping)
                 Button("Scan Inbox") { model.startScan(settings: settings) }
                     .keyboardShortcut("r")
                     .disabled(model.isScanning)

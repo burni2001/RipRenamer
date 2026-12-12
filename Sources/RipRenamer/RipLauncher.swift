@@ -20,10 +20,23 @@ enum RipLauncher {
         Bundle.main.url(forResource: "autorip", withExtension: "sh")
     }
 
+    /// The makemkvcon binary: the override path if it is executable, else the usual install locations.
+    static func locate(override: String = "") -> URL? {
+        let fm = FileManager.default
+        let home = NSHomeDirectory()
+        let candidates = (override.isEmpty ? [] : [override]) + [
+            defaultMakeMKVCon,
+            home + "/Applications/MakeMKV.app/Contents/MacOS/makemkvcon",
+            "/opt/homebrew/bin/makemkvcon",
+            "/usr/local/bin/makemkvcon",
+        ]
+        return candidates.first { fm.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+    }
+
     static func start(inbox: String) {
         let defaults = UserDefaults.standard
         let configured = defaults.string(forKey: "makemkvconPath") ?? ""
-        let makemkvcon = configured.isEmpty ? defaultMakeMKVCon : configured
+        let makemkvcon = locate(override: configured)?.path ?? (configured.isEmpty ? defaultMakeMKVCon : configured)
         let minLength = max(0, defaults.object(forKey: "ripMinLength") as? Int ?? 600)
 
         guard FileManager.default.isExecutableFile(atPath: makemkvcon) else {
@@ -95,7 +108,9 @@ struct RipSettingsView: View {
     var body: some View {
         Form {
             Section {
-                TextField("makemkvcon path", text: $makemkvconPath, prompt: Text(RipLauncher.defaultMakeMKVCon))
+                TextField("makemkvcon path", text: $makemkvconPath, prompt: Text("Automatic"))
+                LabeledContent("Found", value: RipLauncher.locate(override: makemkvconPath)?.path
+                               ?? "Not found – install MakeMKV from makemkv.com")
                 Stepper(value: $minLength, in: 0...7200, step: 60) {
                     LabeledContent("Skip titles shorter than", value: "\(minLength / 60) min")
                 }

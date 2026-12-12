@@ -1,0 +1,34 @@
+import SwiftUI
+
+/// Toolbar button: starts ripping when MakeMKV is installed, turns into Stop while the script runs.
+struct RipToolbarItem: View {
+    @Environment(AppSettings.self) private var settings
+    @AppStorage("makemkvconPath") private var makemkvconPath = ""
+    @State private var monitor = RipMonitor.shared
+    @State private var confirmStop = false
+
+    var body: some View {
+        Group {
+            if RipLauncher.locate(override: makemkvconPath) != nil {
+                Button {
+                    if monitor.isRunning { confirmStop = true } else {
+                        RipLauncher.start(inbox: settings.inboxFolder)
+                        Task { try? await Task.sleep(for: .seconds(1)); await monitor.refresh() }
+                    }
+                } label: {
+                    Label(monitor.isRunning ? "Stop Ripping" : "Rip Discs",
+                          systemImage: monitor.isRunning ? "stop.circle" : "opticaldisc")
+                        .labelStyle(.iconOnly)
+                }
+                .disabled(monitor.isStopping)
+                .help(monitor.isStopping ? "Stopping…" : monitor.isRunning ? "Stop Ripping" : "Rip Discs")
+                .confirmationDialog("Stop ripping?", isPresented: $confirmStop) {
+                    Button("Stop Ripping", role: .destructive) { monitor.stop() }
+                } message: {
+                    Text("The disc currently being ripped is abandoned. Finished titles are kept.")
+                }
+            }
+        }
+        .task { await monitor.poll() }
+    }
+}
