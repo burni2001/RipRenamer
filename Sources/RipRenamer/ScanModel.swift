@@ -34,6 +34,13 @@ struct SeriesGroup: Equatable {
     var orderNote: String?
     /// Aired and DVD numbering differ for this season and the library didn't show which one it uses.
     var orderUnsettled = false
+    /// The DVD numbering that was left unused when the order stayed unsettled, to show what a file would be called in it.
+    var unsettledAlt: [EpisodeInfo] = []
+
+    /// The code the episode has in the unused DVD order when that differs from its aired code, else nil.
+    func unsettledNumbering(of episode: EpisodeInfo) -> String? {
+        OrderDetector.differingCode(of: episode, in: unsettledAlt)
+    }
     /// Evidence per file path from the frames and from the credits read in the video.
     var images: [String: ImageEvidence.FileEvidence] = [:]
     var credits: [String: ImageEvidence.FileEvidence] = [:]
@@ -639,6 +646,7 @@ final class ScanModel {
                     probes = await orderProbes(group: group, series: series, settings: settings)
                     if probes.count < 2 {
                         probes = []
+                        group.unsettledAlt = dvd
                         group.altEpisodes = []
                         group.orderUnsettled = true
                         group.orderNote = "Aired and DVD order differ for this series, but fewer than 2 named files of season "
@@ -690,6 +698,7 @@ final class ScanModel {
         } else if !probes.isEmpty {
             // Without credits and frames the library files can't show the order.
             seriesGroups[groupKey]?.orderUnsettled = true
+            seriesGroups[groupKey]?.unsettledAlt = seriesGroups[groupKey]?.altEpisodes ?? []
             seriesGroups[groupKey]?.altEpisodes = []
             seriesGroups[groupKey]?.orderNote = "Aired and DVD order differ for this series; without the credit and frame check "
                 + "the library can't show which one is used: aired order"
@@ -762,6 +771,7 @@ final class ScanModel {
                 + "(same episode numbers), learned from library files (\(names))"
         } else {
             group.orderUnsettled = true
+            group.unsettledAlt = group.altEpisodes
             group.orderNote = "Aired and DVD order differ for this series; the library files (\(names)) did not settle which one is used: aired order"
         }
         group.altEpisodes = []
@@ -920,11 +930,13 @@ final class ScanModel {
             var confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)
             var notes = assignment?.notes ?? []
             // The episode may be right but its number depends on an order nobody confirmed: never rename on its own.
+            // Only when the chosen episode would have another number in the other order: the group's note says why.
             if group.orderUnsettled {
-                confidence = min(confidence, 0.6)
-                notes.append("The numbering of this season is uncertain (aired and DVD order differ): check before renaming")
-            }
-            if let orderNote = group.orderNote { notes.append(orderNote) }
+                if let episode = assignment?.episode, let other = group.unsettledNumbering(of: episode) {
+                    confidence = min(confidence, 0.6)
+                    notes.append("The numbering of this season is uncertain (aired \(episode.code), DVD \(other)): check before renaming")
+                }
+            } else if let orderNote = group.orderNote { notes.append(orderNote) }
             if seasonAssumed.contains(item.url) {
                 confidence = min(confidence, 0.6)
                 notes.append("The disc name gives no season and no episode title that matches: season \(group.season) is assumed, check it")

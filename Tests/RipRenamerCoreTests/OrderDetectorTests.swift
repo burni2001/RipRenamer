@@ -32,4 +32,16 @@ import Testing
         #expect(OrderDetector.numberingDiffers(aired: aired, dvd: dvd, season: 2))
         #expect(!OrderDetector.numberingDiffers(aired: aired, dvd: aired, season: 2))
     }
+
+    @Test func laterSpecialsAppendedToTheDVDSeasonDoNotChangeTheNumbering() {
+        let airedSeason = (1...6).map { EpisodeInfo(id: $0, season: 13, number: $0, name: "E\($0)") }
+        let dvdSeason = airedSeason + (7...9).map { EpisodeInfo(id: $0, season: 13, number: $0, name: "S\($0)") }
+        #expect(!OrderDetector.numberingDiffers(aired: airedSeason, dvd: dvdSeason, season: 13))
+        #expect(OrderDetector.differingCode(of: airedSeason[2], in: dvdSeason) == nil)
+        // A moved episode, or one the other order lacks, does differ.
+        let moved = airedSeason.map { var e = $0; if e.id == 3 { e.number = 4 }; return e }
+        #expect(OrderDetector.numberingDiffers(aired: airedSeason, dvd: moved, season: 13))
+        #expect(OrderDetector.differingCode(of: airedSeason[2], in: moved) == moved[2].code)
+        #expect(OrderDetector.differingCode(of: airedSeason[2], in: [moved[0]]) == "none")
+    }
 }

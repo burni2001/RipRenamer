@@ -69,9 +69,23 @@ public enum OrderDetector {
     }
 
     /// True when the two orders give a season's episodes different numbers.
+    /// What the other numbering calls the episode, when that isn't its code in this one ("none" when the other
+    /// numbering lacks it); nil when both call it the same.
+    public static func differingCode(of episode: EpisodeInfo, in other: [EpisodeInfo]) -> String? {
+        guard !other.isEmpty else { return episode.code }
+        guard let match = other.first(where: { $0.id == episode.id }) else { return "none" }
+        return match.season == episode.season && match.number == episode.number ? nil : match.code
+    }
+
     public static func numberingDiffers(aired: [EpisodeInfo], dvd: [EpisodeInfo], season: Int) -> Bool {
-        let a = Dictionary(uniqueKeysWithValues: aired.filter { $0.season == season }.map { ($0.id, $0.number) })
-        let d = Dictionary(uniqueKeysWithValues: dvd.filter { $0.season == season }.map { ($0.id, $0.number) })
-        return a != d
+        // Episodes only the DVD order has in this season (later specials appended at the end) don't change
+        // what the aired episodes are called: the numbering differs when an aired episode is called otherwise.
+        let a = aired.filter { $0.season == season }
+        guard !a.isEmpty else { return false }
+        let d = Dictionary(dvd.map { ($0.id, ($0.season, $0.number)) }, uniquingKeysWith: { first, _ in first })
+        return a.contains { episode in
+            guard let other = d[episode.id] else { return true }
+            return other.0 != episode.season || other.1 != episode.number
+        }
     }
 }

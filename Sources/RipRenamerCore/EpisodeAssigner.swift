@@ -169,7 +169,14 @@ public enum EpisodeAssigner {
                    file.duration / 60 / Double(listed) > 0.6, file.duration / 60 / Double(listed) < 1.6 {
                     runtime = max(runtime, 0.6)
                 }
-                row.append(combine(order: orderScore, runtime: runtime, image: image, strength: evidence?.strength ?? 0, decisive: decisive))
+                var total = combine(order: orderScore, runtime: runtime, image: image, strength: evidence?.strength ?? 0, decisive: decisive)
+                // A file far off the listed length (a making-of with the credits of the episode it belongs to) must not
+                // take the episode from a file whose length fits.
+                if runtime == 0, let listed = episode.runtime(near: file.duration / 60), listed > 0, file.duration > 0,
+                   abs(file.duration / 60 - Double(listed)) > lengthMisfit(Double(listed)) {
+                    total *= 0.7
+                }
+                row.append(total)
                 partRow.append((orderScore, runtime, image))
             }
             scores.append(row)
@@ -304,8 +311,10 @@ public enum EpisodeAssigner {
                 }
             }
             // Two files that both point to the same episode can't both be right.
+            // A rival whose length is clearly off for the episode (a making-of) is no rival.
             let contested = parts.enumerated().contains { index, row in
-                index != fileIndex && (row[episodeIndex].image ?? 0) >= 0.99 && (images[ordered[index].id]?.strength ?? 0) >= 0.5
+                index != fileIndex && (row[episodeIndex].image ?? 0) >= 0.99 && row[episodeIndex].runtime > 0
+                    && (images[ordered[index].id]?.strength ?? 0) >= 0.5
             }
             if contested, pointsHere {
                 confidence = min(confidence, 0.5)

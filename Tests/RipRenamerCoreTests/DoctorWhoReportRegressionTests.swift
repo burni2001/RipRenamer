@@ -312,4 +312,25 @@ import Testing
         #expect((result["t01"]?.confidence ?? 0) >= 0.7)
         #expect(!(result["t01"]?.notes.contains { $0.contains("point to another") || $0.contains("different episode") } ?? true))
     }
+
+    // MARK: - 0.3.19 report: S13 Flux disc 1, three chapters and a making-of
+
+    @Test func aMakingOfWithTheEvidenceOfChapterOneDoesNotTakeItsPlace() {
+        let runtimes = [49, 47, 48, 49, 47, 51]
+        let list = runtimes.enumerated().map { index, runtime in
+            EpisodeInfo(id: 8766120 + index, season: 13, number: index + 1, name: "Chapter \(index + 1)", runtime: runtime)
+        }
+        func evidence(_ id: Int) -> ImageEvidence.FileEvidence { ImageEvidence.FileEvidence(similarity: [id: 1.0], strength: 0.9) }
+        let files = [EpisodeFile(id: "t00", disc: 1, titleIndex: 0, duration: 48 * 60),
+                     EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 47 * 60),
+                     EpisodeFile(id: "t02", disc: 1, titleIndex: 2, duration: 25.6 * 60),
+                     EpisodeFile(id: "t03", disc: 1, titleIndex: 3, duration: 49 * 60)]
+        let images = ["t03": evidence(8766120), "t01": evidence(8766121), "t00": evidence(8766122), "t02": evidence(8766120)]
+        let result = EpisodeAssigner.assign(files: files, season: 13, episodes: list, images: images)
+        #expect(result["t03"]?.episode?.number == 1)
+        #expect(result["t01"]?.episode?.number == 2)
+        #expect(result["t00"]?.episode?.number == 3)
+        #expect(result["t02"]?.likelyExtra == true)
+        for id in ["t03", "t01", "t00"] { #expect((result[id]?.confidence ?? 0) >= 0.8) }
+    }
 }
