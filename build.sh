@@ -33,12 +33,22 @@ echo "Zipped: $PWD/build/RipRenamer.zip"
 
 # Disk image with the app and an Applications link to drag it onto. The zip stays as a release asset
 # because installed versions look for RipRenamer.zip when they update.
-STAGE="$(mktemp -d "${TMPDIR:-/tmp}/riprenamer-dmg.XXXXXX")"
-cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
 rm -f build/RipRenamer.dmg
-hdiutil create -quiet -volname "RipRenamer" -srcfolder "$STAGE" -ov -format UDZO build/RipRenamer.dmg
-rm -rf "$STAGE"
+DMGBUILD="$(command -v dmgbuild || true)"
+[[ -z "$DMGBUILD" && -x "$HOME/.local/bin/dmgbuild" ]] && DMGBUILD="$HOME/.local/bin/dmgbuild"
+if [[ -n "$DMGBUILD" ]] && "$DMGBUILD" -s Resources/dmg-settings.py -D app="$APP" \
+     -D background=Resources/dmg-background.tiff "RipRenamer" build/RipRenamer.dmg >/dev/null; then
+  :
+else
+  # Plain disk image without the installer layout (install dmgbuild: python3 -m venv ~/.local/share/dmgbuild-venv && ~/.local/share/dmgbuild-venv/bin/pip install dmgbuild, then link it to ~/.local/bin).
+  echo "Note: dmgbuild not available or failed; building a plain disk image."
+  rm -f build/RipRenamer.dmg
+  STAGE="$(mktemp -d "${TMPDIR:-/tmp}/riprenamer-dmg.XXXXXX")"
+  cp -R "$APP" "$STAGE/"
+  ln -s /Applications "$STAGE/Applications"
+  hdiutil create -quiet -volname "RipRenamer" -srcfolder "$STAGE" -ov -format UDZO build/RipRenamer.dmg
+  rm -rf "$STAGE"
+fi
 echo "Disk image: $PWD/build/RipRenamer.dmg"
 
 if [[ "${1:-}" == "install" ]]; then

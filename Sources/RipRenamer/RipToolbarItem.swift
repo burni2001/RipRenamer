@@ -17,9 +17,11 @@ struct RipToolbarItem: View {
                     }
                 } label: {
                     Label(monitor.isRunning ? "Stop Ripping" : "Rip Discs",
-                          systemImage: monitor.isRunning ? "stop.circle" : "opticaldisc")
+                          systemImage: monitor.isRunning ? "stop.circle.fill" : "opticaldisc")
                         .labelStyle(.iconOnly)
+                        .foregroundStyle(monitor.isRunning ? Color.red : Color.primary)
                 }
+                .tint(monitor.isRunning ? .red : nil)
                 .disabled(monitor.isStopping)
                 .help(monitor.isStopping ? "Stopping…" : monitor.isRunning ? "Stop Ripping" : "Rip Discs")
                 .confirmationDialog("Stop ripping?", isPresented: $confirmStop) {
