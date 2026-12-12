@@ -1,50 +1,56 @@
 # RipRenamer
 
-macOS app that reads MakeMKV rips of your own DVDs and Blu-rays, recognizes movies and TV episodes, and (from phase 2 on) renames them with scene-style names for a Jellyfin library.
+RipRenamer is a macOS app for people who rip their own DVDs and Blu-rays with MakeMKV and keep them in a Jellyfin library. It reads the rips, works out which movie or episode each file is, and renames and files them with scene-style names. Rips can be started from the app, too.
 
-## Status
+<!-- Screenshot: main window with a scanned season (add docs/screenshot.png and link it here) -->
 
-Phase 3 of 5: movies (TMDB) and episodes (TheTVDB) are matched and renamed.
+## Features
 
-- Scans the inbox folder (default `/Volumes/Medien3/Rips`) for MKV files, including subfolders.
-- Reads length, video, audio, subtitles and chapters with ffprobe.
-- Parses the MakeMKV disc name (e.g. `Doctor Who Series 4 Disc 1_t00`) into title, year, season, disc and title number.
-- Classifies every title as movie, episode, play-all, duplicate, extra or unknown, with a confidence and its reasons.
-- Shows the scene tokens later used for names, e.g. `German.DL.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-boe`.
+**Scan and recognition**
+- Scans the inbox folder (including subfolders) for MKV files and reads length, video, audio, subtitles and chapters with ffprobe. The inbox is scanned when the app starts (Settings → Folders → "Scan inbox on launch"); a volume that is not mounted is skipped quietly.
+- Reads the MakeMKV disc name (e.g. `Doctor Who Series 4 Disc 1_t00`) into title, year, season, disc and title number. It also copes with labels that carry no clear season or episode title.
+- Classifies every title as movie, episode, play-all, duplicate, extra or unknown, with a confidence and the reasons for it. Titles that fit no episode are marked as likely extras.
 
-- Movies: looks up each movie on TMDB (title, year, runtime), lets you pick another match or set an edition, and renames it to `<scene name> [tmdbid-N]/<scene name>.mkv` inside the scanned folder. Matching subtitle files move along.
-- Every run is logged in `~/Library/Application Support/RipRenamer/Journal` and can be undone. Existing files are never overwritten.
+**Movies and series**
+- Movies are looked up on TMDB (title, year, runtime). You can pick another match or set an edition.
+- Series are looked up on TheTVDB. When several series share a name (Doctor Who 1963, 2005, 2023), the app asks and shows posters, years and networks. Series that already have a folder in your library are listed first, and your choice is remembered.
+- Episode numbers come from several kinds of evidence weighed together: disc order, length against the listed runtime (TMDB's when a key is set), the credits read from the video (OCR) matched with TMDB's episode credits, and key frames compared with the episode stills of TheTVDB and TMDB. Frames are compared where the credits are not clear.
+- Specials are found through TheTVDB's "airs before/after season" fields and by length, so a Christmas special in a season box lands on the right S00 episode.
+- Aired and DVD order are handled per series. The app learns which one your library uses and warns only when the chosen episode would be numbered differently in the other order.
+- The details pane shows the episode still next to the closest frame of the file, so you can check a match by eye. Right-click a file to treat it as movie, episode or extra, or to ignore it.
 
-- Episodes: finds the series on TheTVDB. When several series share a name (Doctor Who 1963, 2005, 2023), the app asks and shows posters, years and networks; series that already have a folder in your library (e.g. `Doctor Who (2005)`) are listed first or picked directly. The choice is remembered.
-- Episode numbers are found by weighing several kinds of evidence at once: the credits read in the video ("Written by", "Directed by" and the cast, matched with TMDB's episode credits), disc order (only a hint), length (±3 min) against the episode runtime (from TMDB when a TMDB key is set, else TheTVDB), and the key frames of the file (one every 2 seconds, skipping recap and trailer) compared with the episode stills of TheTVDB and TMDB. Frames are only compared when the credits are not clear. A special on a disc or titles in the wrong order don't shift the other episodes. Files are renamed in place to e.g. `Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-boe.mkv`. Episode titles are German when the rip has German audio.
-- The details pane shows TheTVDB's still next to the closest frame of the file, to check a match by eye. Frame comparison needs `ffmpeg` next to `ffprobe` and can be turned off in Settings.
-- Right-click a file to treat it as movie, episode or ignore it.
-- API keys (TMDB, TheTVDB) are stored in `~/Library/Application Support/RipRenamer/credentials.json` (folder 0700, file 0600), not in the Keychain, so a new build never triggers a password prompt. On first start the old Keychain entries are read once and copied over; they are not deleted.
-- **Copy Report** (toolbar, or ⇧⌘C) copies a text report of the files the app didn't recognize or isn't sure about: label parsing, tracks, classification, candidates, notes and the evidence used. Paste it into a bug report or chat. It contains file names and metadata only, never API keys. Right-click gives a report for the selected files, and the toolbar menu one for all files.
+**Naming and filing**
+- Scene-style names such as `Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-boe.mkv`. In Settings → Naming you choose which parts appear: episode title, edition, language, resolution, source, REMUX, HDR and bit depth, video and audio codec, audio channels and your release group tag.
+- Renames in place, or moves files into your Jellyfin library: episodes into the existing series and season folder, movies into the first Movies folder. Copies are verified with SHA-256 and files are never overwritten.
+- Every run is written to a journal and can be undone.
+- Matching subtitle files move along with their video.
 
-- **Test Recognition on Library Samples** (menu, ⇧⌘T) benchmarks recognition against your existing library: it picks 3 random seasons, up to 8 episodes each, ignores the file names, and uses the `SxxExx` in the file name as the answer key. Renaming is disabled during the test.
+**Ripping with MakeMKV**
+- RipRenamer detects MakeMKV and shows it in Settings → Ripping.
+- With MakeMKV installed, the toolbar has a Rip Discs button (File → Rip Discs in Terminal…, ⇧⌘R). The rip runs in Terminal with a progress bar, and the same button becomes Stop Ripping while a rip is running.
 
-Moving into the library folders (phase 4) follows.
-
-## Developer tool
-
-`swift run ripmatch <stills-folder> <file.mkv>...` prints which still each file's key frames match best; `swift run ripmatch --credits <file.mkv>...` prints the text read in the credits. Stills are named `<episode-id>.jpg`, as in `~/Library/Caches/RipRenamer/Stills`. It renames nothing.
-
-## Data sources
-
-- This product uses the TMDB API but is not endorsed or certified by TMDB. [themoviedb.org](https://www.themoviedb.org)
-- [Metadata provided by TheTVDB. Please consider adding missing information or subscribing.](https://thetvdb.com/subscribe)
+**Everything else**
+- Stop button (⌘.) for scanning and matching.
+- Copy Report (⇧⌘C) copies a text report of the files the app is unsure about: label parsing, tracks, candidates, notes and evidence. It holds file names and metadata only, never API keys.
+- Test Recognition on Library Samples (⇧⌘T) checks recognition against your existing library without touching it.
+- Checks for updates automatically (can be turned off in Settings).
 
 ## Requirements
 
-- Current macOS with Xcode or the Command Line Tools (Swift 6)
-- ffprobe: `brew install ffmpeg`
+- macOS 15 or later
+- `ffmpeg` and `ffprobe`: `brew install ffmpeg`. ffprobe reads the files; ffmpeg is needed for the frame comparison and the credits.
+- MakeMKV (optional), only for ripping from inside the app
+- Your own API keys for [TMDB](https://www.themoviedb.org/settings/api) and [TheTVDB](https://thetvdb.com/api-information). Enter them in Settings → Services. They are stored in `~/Library/Application Support/RipRenamer/credentials.json` (folder 0700, file 0600), not in the Keychain, so a new build never triggers a password prompt.
 
 ## Install
 
 Download `RipRenamer.dmg` from the latest release, open it and drag RipRenamer to Applications.
 
-## Build and run
+The app is signed ad hoc, not notarized. If macOS blocks the first launch, open System Settings → Privacy & Security and click "Open Anyway".
+
+## Build from source
+
+You need Xcode or the Command Line Tools (Swift 6).
 
 ```sh
 ./test.sh              # unit tests
@@ -52,10 +58,19 @@ Download `RipRenamer.dmg` from the latest release, open it and drag RipRenamer t
 ./build.sh install     # also copies it to ~/Applications
 ```
 
-Build files go to `~/Library/Caches/RipRenamer-build`, outside OneDrive.
+Build files go to `~/Library/Caches/RipRenamer-build`, outside OneDrive. The installer-style DMG needs [dmgbuild](https://dmgbuild.readthedocs.io); without it `build.sh` makes a plain disk image.
 
-Created by Börni (burni2001).
+Developer tool: `swift run ripmatch <stills-folder> <file.mkv>...` prints which still each file's key frames match best; add `--credits` to print the text read in the credits instead. It renames nothing.
 
 ## Releases
 
 Upload both `build/RipRenamer.dmg` (the recommended download) and `build/RipRenamer.zip`. Installed versions update from `RipRenamer.zip`, so it must stay a release asset.
+
+## Data sources
+
+- This product uses the TMDB API but is not endorsed or certified by TMDB. [themoviedb.org](https://www.themoviedb.org)
+- [Metadata provided by TheTVDB. Please consider adding missing information or subscribing.](https://thetvdb.com/subscribe)
+
+## Credits
+
+Created by Börni (burni2001).
