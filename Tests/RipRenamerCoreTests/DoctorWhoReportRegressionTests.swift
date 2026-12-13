@@ -354,4 +354,29 @@ import Testing
         #expect(result["d2t02"]?.episode?.number == 6)
         #expect(result["d2t02"]?.episode?.season == 13)
     }
+
+    @Test func fluxDisc2WithExtrasInTheFolderPicksTheChapter() {
+        let runtimes = [51, 60, 50, 57, 51, 60]
+        var list = runtimes.enumerated().map { index, runtime in
+            EpisodeInfo(id: 100 + index, season: 13, number: index + 1, name: "Chapter \(index + 1)", runtime: runtime,
+                        aired: "2021-1\(index < 2 ? 0 : 1)-\(10 + index)")
+        }
+        list.append(EpisodeInfo(id: 900, season: 0, number: 158, name: "Eve of the Daleks", runtime: 59, aired: "2022-01-01", airsAfterSeason: 13))
+        list.append(EpisodeInfo(id: 901, season: 0, number: 162, name: "Another special", runtime: 60, aired: "2022-04-17"))
+        list.append(EpisodeInfo(id: 902, season: 0, number: 164, name: "A third special", runtime: 60, aired: "2022-10-23"))
+        let files = [EpisodeFile(id: "d1t03", disc: 1, titleIndex: 3, duration: 51 * 60),
+                     EpisodeFile(id: "d1t01", disc: 1, titleIndex: 1, duration: 60 * 60),
+                     EpisodeFile(id: "d1t00", disc: 1, titleIndex: 0, duration: 50 * 60),
+                     EpisodeFile(id: "d2t00", disc: 2, titleIndex: 0, duration: 10 * 60),
+                     EpisodeFile(id: "d2t02", disc: 2, titleIndex: 2, duration: 59.9 * 60),
+                     EpisodeFile(id: "d2t05", disc: 2, titleIndex: 5, duration: 18 * 60)]
+        func strong(_ id: Int) -> ImageEvidence.FileEvidence { ImageEvidence.FileEvidence(similarity: [id: 1.0], strength: 0.9) }
+        let images = ["d1t03": strong(100), "d1t01": strong(101), "d1t00": strong(102),
+                      // E04 is claimed by a clip in the folder; for this file it fits length and position but credits don't show it.
+                      "d2t05": strong(103),
+                      "d2t02": ImageEvidence.FileEvidence(similarity: [104: 0.98, 105: 0.76, 900: 0.65, 103: 0.05], strength: 0.32)]
+        let result = EpisodeAssigner.assign(files: files, season: 13, episodes: list, images: images)
+        #expect(result["d2t02"]?.episode?.season == 13)
+        #expect(result["d2t02"]?.episode?.number == 6)
+    }
 }

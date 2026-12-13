@@ -147,9 +147,14 @@ public enum EpisodeAssigner {
             let evidence = images[file.id]
             // Credits or frames that clearly single out one episode outweigh the disc order.
             let decisive = (evidence?.strength ?? 0) >= 0.5 && (evidence?.similarity.values.contains { $0 >= 0.75 } ?? false)
+            // The regular episode of the season whose length fits and that credits or frames point to most: a special
+            // that they point to less does not get its free disc position over it (see below).
             let position = Double((expected[file.id] ?? 0) + offset)
-            let bestFittingRegular = seasonEpisodes.enumerated().filter { runtimeScore(file: file, episode: $0.element) >= 1 }
-                .map { exp(-abs(Double($0.offset) - position) / 1.5) }.filter { $0 >= 0.2 }.max() ?? 0.5
+            let fitsAndPointedTo = seasonEpisodes.enumerated().filter { runtimeScore(file: file, episode: $0.element) >= 1 }
+                .compactMap { entry -> (order: Double, similarity: Double)? in
+                    guard let value = evidence?.similarity[entry.element.id] else { return nil }
+                    return (exp(-abs(Double(entry.offset) - position) / 1.5), value)
+                }.max { $0.similarity < $1.similarity }
             for (index, episode) in candidates.enumerated() {
                 let orderScore: Double
                 if specialsDisc {
@@ -160,9 +165,14 @@ public enum EpisodeAssigner {
                 } else {
                     // A special can sit anywhere on a disc. One that fits the file's length clearly is a real
                     // alternative to a regular episode whose length is off (a Christmas special in a season box).
-                    // But no better than a regular episode of the season that fits the file's length as well and
-                    // whose disc position is plausible: then the evidence decides, not a special's free position.
-                    orderScore = runtimeScore(file: file, episode: episode) >= 1 ? min(0.5, bestFittingRegular) : 0.2
+                    // But no better than the disc position of a regular episode that fits the length as well and that credits
+                    // or frames point to more than to this special: then the evidence decides, not a special's free position.
+                    var special = runtimeScore(file: file, episode: episode) >= 1 ? 0.5 : 0.2
+                    if special == 0.5, let regular = fitsAndPointedTo, regular.similarity >= 0.3,
+                       regular.similarity >= (evidence?.similarity[episode.id] ?? 0) + 0.1 {
+                        special = min(special, regular.order)
+                    }
+                    orderScore = special
                 }
                 var runtime = runtimeScore(file: file, episode: episode)
                 // An episode without credits data can't be confirmed; next to clear evidence for others it is unlikely.
