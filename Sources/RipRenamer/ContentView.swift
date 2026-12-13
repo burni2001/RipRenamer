@@ -559,7 +559,7 @@ struct TypeBadge: View {
         } else if model.episodeProposals[item.url]?.likelyExtra == true {
             HStack(spacing: 4) {
                 Image(systemName: "paperclip").foregroundStyle(.orange)
-                Text("Maybe extra")
+                Text("Extra (likely)")
             }
             .help("Fits no episode of this season. Right-click → Ignore if it is a bonus feature.")
         } else if let classification = item.classification {

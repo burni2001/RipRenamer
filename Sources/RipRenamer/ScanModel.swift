@@ -1058,6 +1058,8 @@ final class ScanModel {
             } else if group.seriesConfidence < Classifier.askThreshold, group.selected != nil {
                 notes.insert("Several series fit \"\(group.query)\": check the series", at: 0)
             }
+            // A likely extra gets its one clear reason only, not the notes of an episode it is not.
+            if assignment?.likelyExtra == true, group.selected != nil { notes = assignment?.notes ?? [] }
             episodeProposals[item.url] = EpisodeProposal(
                 // A likely extra gets no episode name: the user picks one by hand if it is a real episode.
                 groupKey: groupKey, episodeID: assignment?.likelyExtra == true ? nil : assignment?.episode?.id,
@@ -1080,7 +1082,7 @@ final class ScanModel {
         switch column {
         case .type:
             let kind = kindOverrides[item.url]?.rawValue
-                ?? (episodeProposals[item.url]?.likelyExtra == true ? "Maybe extra" : item.classification?.kind.rawValue)
+                ?? (episodeProposals[item.url]?.likelyExtra == true ? "Extra (likely)" : item.classification?.kind.rawValue)
             return [.text(kind)]
         case .file: return [.text(item.url.lastPathComponent)]
         case .length: return [.number(item.info?.duration)]

@@ -112,7 +112,10 @@ extension ScanModel {
             out.append("subtitles: " + (info.subtitles.isEmpty ? "none" : info.subtitles.map { $0.language ?? "und" }.joined(separator: ", "))
                        + ", chapters: \(info.chapters.count)")
         }
-        if let classification = item.classification {
+        if episodeProposals[item.url]?.likelyExtra == true, kindOverrides[item.url] == nil {
+            out.append("type: Extra (likely), no episode proposed (the disc classifier said "
+                       + (item.classification.map { "\($0.kind.rawValue) \(Int($0.confidence * 100)) %" } ?? "nothing") + ")")
+        } else if let classification = item.classification {
             out.append("classified as \(classification.kind.rawValue) (\(Int(classification.confidence * 100)) %): "
                        + classification.reasons.joined(separator: "; "))
         } else {
@@ -123,9 +126,12 @@ extension ScanModel {
 
         if let proposal = episodeProposals[item.url] {
             let group = seriesGroups[proposal.groupKey]
-            out.append("episode match: " + (episode(for: item).map { Format.episode($0) } ?? "none")
-                       + " (confidence \(Int(proposal.confidence * 100)) %\(proposal.chosenByHand ? ", chosen by hand" : ""))")
-            if proposal.likelyExtra { out.append("  flagged as a likely extra") }
+            if proposal.likelyExtra && !proposal.chosenByHand {
+                out.append("episode match: none (likely extra)")
+            } else {
+                out.append("episode match: " + (episode(for: item).map { Format.episode($0) } ?? "none")
+                           + " (confidence \(Int(proposal.confidence * 100)) %\(proposal.chosenByHand ? ", chosen by hand" : ""))")
+            }
             for line in proposal.ranking { out.append("  rank: \(line)") }
             for note in proposal.notes { out.append("  note: \(note)") }
             if let evidence = group?.evidence[item.url.path] {

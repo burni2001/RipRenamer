@@ -518,4 +518,17 @@ import Testing
         #expect(result["t02"]?.episode != nil)
         #expect(result["t02"]?.ranking.first?.contains("<- chosen") == true)
     }
+
+    @Test func aLikelyExtraGetsOneClearNoteAndNoRanking() {
+        // Power of the Doctor t03 (20 min) with the credits of the 88 min episode.
+        let evidence = ImageEvidence.FileEvidence(similarity: [7: 1.0], strength: 1.0)
+        let files = [EpisodeFile(id: "t00", disc: 1, titleIndex: 0, duration: 88 * 60),
+                     EpisodeFile(id: "t03", disc: 1, titleIndex: 3, duration: 20 * 60 + 4)]
+        let result = EpisodeAssigner.assign(files: files, season: 0, episodes: specials(),
+                                            images: ["t00": evidence, "t03": evidence])
+        #expect(result["t03"]?.likelyExtra == true)
+        #expect(result["t03"]?.notes.count == 1)
+        #expect(result["t03"]?.notes.first?.contains("The Power of the Doctor") == true)
+        #expect(result["t03"]?.ranking.isEmpty == true)
+    }
 }
