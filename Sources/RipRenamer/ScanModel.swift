@@ -488,14 +488,21 @@ final class ScanModel {
     /// Disc names often say more than the series: "Show - Some Title", "Show Saison 4 DVD 3". Finds the longest
     /// part of the name that TheTVDB knows as a series, reads season and disc from the rest, and looks for an
     /// episode title in what remains. The files get the refined label.
+    /// A title classed as a movie that nobody confirmed: the user did not set the type.
+    private func isUnconfirmedMovie(_ item: ScanItem) -> Bool {
+        kindOverrides[item.url] == nil && item.classification?.kind == .movie
+    }
+
     private func refineLabels(database: SeriesDatabase, library: LibraryIndex) async {
         labelHints = [:]
         labelHintSeries = [:]
         labelHintTitles = [:]
         seasonAssumed = []
         var done: [String: SeriesNameSearch.Resolution?] = [:]
-        for item in episodeItems {
+        for item in items where kind(of: item) == .episode || isUnconfirmedMovie(item) {
             if Task.isCancelled { return }
+            // A long title that looks like a movie but whose disc name names an episode of a known series.
+            let movieCandidate = kind(of: item) != .episode
             let title = Edition.strip(item.label.title)
             let key = title.lowercased() + "|" + (item.label.year.map(String.init) ?? "")
             let resolution: SeriesNameSearch.Resolution?
@@ -512,6 +519,7 @@ final class ScanModel {
             label.title = resolution.series
             if label.season == nil { label.season = analysis.season }
             if label.disc == nil { label.disc = analysis.disc }
+            if movieCandidate && (analysis.words.isEmpty || label.season != nil) { continue }
             if label.season == nil, !analysis.words.isEmpty {
                 // Several series share the name ("Doctor Who" 1963, 2005, 2023): look in the library's one first,
                 // then in the best matches, and take the first series that has an episode with that title.
@@ -524,6 +532,16 @@ final class ScanModel {
                     let lists = await [try? database.episodes(seriesID: series.id, order: .aired, language: "deu"),
                                        try? database.episodes(seriesID: series.id, order: .aired, language: "eng")].compactMap { $0 }
                     if let episode = TitleHint.resolve(words: analysis.words, in: lists) { found = (episode, series); break }
+                }
+                if movieCandidate {
+                    // Only when the length fits that episode is the file the episode, not a movie.
+                    let minutes = (item.info?.duration ?? 0) / 60
+                    guard let found, let runtime = found.episode.runtime, runtime > 0, minutes > 0,
+                          abs(Double(runtime) - minutes) <= max(5, Double(runtime) * 0.15),
+                          let index = items.firstIndex(where: { $0.url == item.url }) else { continue }
+                    items[index].classification = Classification(
+                        kind: .episode, confidence: 0.85,
+                        reasons: ["The disc name names the episode \"\(found.episode.name ?? "")\" of \(resolution.series) and the length fits"])
                 }
                 if let found {
                     label.season = found.episode.season
@@ -833,7 +851,16 @@ final class ScanModel {
             candidates += EpisodeAssigner.candidates(season: group.season, episodes: group.altEpisodes, durations: durations)
                 .filter { !known.contains($0.id) }.map { airedByID[$0.id] ?? $0 }
         }
-        let subjects = members.map { EvidenceSubject(url: $0.url, duration: $0.info?.duration ?? 0) }
+        // Files that are clearly extras (another audio layout than the rest, or a length far off every candidate)
+        // need no key frames or credits.
+        let audioOutliers = AudioOutlier.find(Dictionary(members.compactMap { item in
+            item.info.flatMap { $0.audio.isEmpty ? nil : (item.url.path, $0.audio) } }, uniquingKeysWith: { first, _ in first }))
+        let readable = members.filter { member in
+            kindOverrides[member.url] == .episode
+                || (audioOutliers[member.url.path] == nil
+                    && !EpisodeAssigner.clearlyOffLength(duration: member.info?.duration ?? 0, candidates: candidates))
+        }
+        let subjects = readable.map { EvidenceSubject(url: $0.url, duration: $0.info?.duration ?? 0) }
             + probes.map { EvidenceSubject(url: $0.url, duration: $0.duration) }
         defer { statusText = nil }
 

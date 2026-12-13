@@ -189,7 +189,7 @@ public enum EpisodeAssigner {
                 // take the episode from a file whose length fits.
                 if runtime == 0, let listed = episode.runtime(near: file.duration / 60), listed > 0, file.duration > 0,
                    abs(file.duration / 60 - Double(listed)) > lengthMisfit(Double(listed)) {
-                    total *= 0.7
+                    total *= lengthFarOff(minutes: file.duration / 60, episode: episode) ? 0.4 : 0.7
                 }
                 row.append(total)
                 partRow.append((orderScore, runtime, image))
@@ -379,12 +379,36 @@ public enum EpisodeAssigner {
             let unconfirmed = own == nil && othersHaveEvidence && part.runtime < 1
             var likelyExtra = false
             // A file the user declared an episode is never called an extra.
-            if !supported && (lengthOff || unconfirmed) && !userEpisodes.contains(file.id) {
+            // A length far off the episode's is an extra even when credits point to the episode (a making-of).
+            var farOff = lengthFarOff(minutes: file.duration / 60, episode: episode)
+            // Credits that clearly belong to an episode this file is far too short or long for, while another file of the
+            // folder has the right length for it: a making-of or trailer of that episode, whatever else fits its length.
+            var makingOf = false
+            if let own, own.strength >= 0.5,
+               let top = own.similarity.filter({ $0.value >= 0.8 }).max(by: { $0.value < $1.value }),
+               let target = candidates.first(where: { $0.id == top.key }),
+               lengthFarOff(minutes: file.duration / 60, episode: target),
+               files.contains(where: { $0.id != file.id && runtimeScore(file: $0, episode: target) >= 1 }) {
+                farOff = true
+                makingOf = true
+            }
+            if (farOff || (!supported && (lengthOff || unconfirmed))) && !userEpisodes.contains(file.id) {
                 likelyExtra = true
                 confidence = min(confidence, 0.3)
                 notes.append("Looks like an extra: "
-                             + (lengthOff ? "its length fits no episode" : "no credits or frames match an episode")
+                             + (makingOf ? "its credits belong to an episode it is far too short for"
+                                : farOff ? "its length is far off the episode's" : lengthOff ? "its length fits no episode"
+                                : "no credits or frames match an episode")
                              + ". Right-click → Ignore if it is one.")
+            }
+            // Among many specials nothing singles this file out: no guess instead of a random special.
+            let fittingCount = candidates.indices.filter { parts[fileIndex][$0].runtime >= 1 }.count
+            if specialsDisc, candidates.count >= 6, !likelyExtra, (part.image ?? 0) < 0.35, fittingCount >= 3,
+               !userEpisodes.contains(file.id) {
+                result[file.id] = EpisodeAssignment(
+                    episode: nil, confidence: 0,
+                    notes: ["No special stands out among \(fittingCount) of about this length: check it by hand"])
+                continue
             }
             let ranking = scores[fileIndex].enumerated().sorted { $0.element > $1.element }.prefix(4).map { offset, total in
                 let p = parts[fileIndex][offset]
@@ -404,6 +428,20 @@ public enum EpisodeAssigner {
         let imageWeight = decisive ? 0.8 : 0.6 * strength
         let rest = 1 - imageWeight
         return image * imageWeight + order * rest * 0.6 + runtime * rest * 0.4
+    }
+
+    /// A file under 60 % or over 150 % of the closest listed runtime is not that episode, whatever the credits say
+    /// (a making-of, a trailer, a double episode's other half).
+    static func lengthFarOff(minutes: Double, episode: EpisodeInfo) -> Bool {
+        guard minutes > 0, let listed = episode.runtime(near: minutes), listed > 0 else { return false }
+        let ratio = minutes / Double(listed)
+        return ratio < 0.6 || ratio > 1.5
+    }
+
+    /// True when the file's length is far off every candidate: it is an extra, so no frames or credits need reading.
+    public static func clearlyOffLength(duration: TimeInterval, candidates: [EpisodeInfo]) -> Bool {
+        guard duration > 0, !candidates.isEmpty else { return false }
+        return candidates.allSatisfy { lengthFarOff(minutes: duration / 60, episode: $0) }
     }
 
     static func runtimeScore(file: EpisodeFile, episode: EpisodeInfo) -> Double {

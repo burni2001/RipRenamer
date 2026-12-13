@@ -379,4 +379,52 @@ import Testing
         #expect(result["d2t02"]?.episode?.season == 13)
         #expect(result["d2t02"]?.episode?.number == 6)
     }
+
+    // MARK: - 0.3.23 report: many discs
+
+    private func specials() -> [EpisodeInfo] {
+        [EpisodeInfo(id: 1, season: 0, number: 2, name: "The Christmas Invasion", runtime: 60, aired: "2005-12-25"),
+         EpisodeInfo(id: 2, season: 0, number: 4, name: "The Runaway Bride", runtime: 64, aired: "2006-12-25"),
+         EpisodeInfo(id: 3, season: 0, number: 18, name: "The Ultimate Guide", runtime: 59, aired: "2007-12-25"),
+         EpisodeInfo(id: 4, season: 0, number: 129, name: "After Who Live", runtime: 45, aired: "2014-08-23"),
+         EpisodeInfo(id: 5, season: 0, number: 144, name: "Extra: Husbands", runtime: 20, aired: "2015-12-25"),
+         EpisodeInfo(id: 6, season: 0, number: 154, name: "Twice Upon a Time", runtime: 60, aired: "2017-12-25"),
+         EpisodeInfo(id: 7, season: 0, number: 161, name: "The Power of the Doctor", runtime: 88, aired: "2022-10-23"),
+         EpisodeInfo(id: 8, season: 0, number: 162, name: "The Star Beast", runtime: 57, aired: "2023-11-25"),
+         EpisodeInfo(id: 9, season: 0, number: 163, name: "Wild Blue Yonder", runtime: 59, aired: "2023-12-02")]
+    }
+
+    @Test func aFileFarOffTheEpisodeLengthIsAnExtraEvenWithMatchingCredits() {
+        // The Power of the Doctor: the 88 min film, a 46 min and a 44 min making-of with the film's credits.
+        let evidence = ImageEvidence.FileEvidence(similarity: [7: 0.92], strength: 0.9)
+        let files = [EpisodeFile(id: "t00", disc: 1, titleIndex: 0, duration: 88 * 60 + 7),
+                     EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 46 * 60 + 27),
+                     EpisodeFile(id: "t02", disc: 1, titleIndex: 2, duration: 44 * 60 + 35)]
+        let result = EpisodeAssigner.assign(files: files, season: 0, episodes: specials(),
+                                            images: ["t00": evidence, "t01": evidence, "t02": evidence])
+        #expect(result["t00"]?.episode?.id == 7)
+        #expect(result["t01"]?.likelyExtra == true)
+        #expect(result["t02"]?.likelyExtra == true)
+    }
+
+    @Test func aShortFileOnASeasonDiscIsAnExtraNotAnEpisode() {
+        let list = (1...6).map { EpisodeInfo(id: 100 + $0, season: 13, number: $0, name: "C\($0)", runtime: 50) }
+        let file = EpisodeFile(id: "t00", disc: 2, titleIndex: 0, duration: 15 * 60 + 34)
+        let others = (1...3).map { EpisodeFile(id: "o\($0)", disc: 2, titleIndex: $0, duration: 50 * 60) }
+        let result = EpisodeAssigner.assign(files: others + [file], season: 13, episodes: list, images: [:])
+        #expect(result["t00"]?.likelyExtra == true)
+    }
+
+    @Test func noGuessAmongManySpecialsWithoutEvidence() {
+        let file = EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 57 * 60 + 5)
+        let result = EpisodeAssigner.assign(files: [file], season: 0, episodes: specials(), images: [:])
+        #expect(result["t01"]?.episode == nil)
+        #expect(result["t01"]?.likelyExtra == false)
+    }
+
+    @Test func clearlyOffLengthSkipsExtras() {
+        #expect(EpisodeAssigner.clearlyOffLength(duration: 20 * 60, candidates: specials().filter { $0.runtime ?? 0 >= 57 }))
+        #expect(!EpisodeAssigner.clearlyOffLength(duration: 57 * 60, candidates: specials()))
+        #expect(!EpisodeAssigner.clearlyOffLength(duration: 57 * 60, candidates: []))
+    }
 }
