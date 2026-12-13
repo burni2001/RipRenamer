@@ -31,6 +31,17 @@ struct RipRenamerApp: App {
                 Button("Copy Report of Unrecognized Files") { model.copyReport(scope: .needsAttention, settings: settings) }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                     .disabled(model.items.isEmpty)
+                Divider()
+                Button("Move to Trash") {
+                    // Command-Backspace in a text field keeps its usual meaning: delete to line start.
+                    if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
+                        text.deleteToBeginningOfLine(nil)
+                    } else {
+                        model.moveToTrash(model.selection)
+                    }
+                }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(model.selection.isEmpty || !model.canTrash)
             }
             CommandGroup(after: .newItem) {
                 Button("Test Recognition on Library Samples") {

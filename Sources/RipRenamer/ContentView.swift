@@ -5,7 +5,7 @@ import RipRenamerCore
 struct ContentView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(ScanModel.self) private var model
-    @State private var selection: ScanItem.ID?
+    @State private var deleteKeyMonitor: Any?
     @State private var showInspector = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Column order, visibility and widths as JSON, readable with `defaults read`.
@@ -26,7 +26,7 @@ struct ContentView: View {
             table
                 .overlay(alignment: .trailing) {
                 if showInspector {
-                    DetailView(item: model.items.first { $0.id == selection })
+                    DetailView(item: model.selection.count == 1 ? model.items.first { model.selection.contains($0.id) } : nil)
                         .scrollContentBackground(.hidden)
                         .containerShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .frame(width: 340)
@@ -90,7 +90,7 @@ struct ContentView: View {
     }
 
     private var table: some View {
-        Table(sortedItems, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columnCustomization) {
+        Table(sortedItems, selection: Bindable(model).selection, sortOrder: $sortOrder, columnCustomization: $columnCustomization) {
             // Default order, widths and visibility follow Bernhard's layout of 2026-12-08.
             Group {
             TableColumn("Type", sortUsing: ColumnComparator(column: .type)) { (item: ScanItem) in TypeBadge(model: model, item: item) }
@@ -202,9 +202,32 @@ struct ContentView: View {
             Button("Copy Report of Selected Files") { model.copyReport(of: urls, settings: settings) }
             Divider()
             Button("Automatic Type") { model.setKind(nil, for: urls) }
+            Divider()
+            Button("Move to Trash") { model.moveToTrash(urls) }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(!model.canTrash)
         } primaryAction: { urls in
             // Double-click: play, like the menu item.
             for url in urls { NSWorkspace.shared.open(url) }
+        }
+        // Backspace or Command-Backspace moves the selected files to the Trash, like in Finder.
+        // A local monitor, because the table's NSTableView eats the key before SwiftUI's onKeyPress sees it.
+        .onAppear {
+            guard deleteKeyMonitor == nil else { return }
+            deleteKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function])
+                guard event.keyCode == 51 || event.keyCode == 117, // Backspace, forward Delete
+                      mods.isEmpty || mods == .command,
+                      event.window?.firstResponder is NSTableView,
+                      !model.selection.isEmpty, model.canTrash
+                else { return event }
+                model.moveToTrash(model.selection)
+                return nil
+            }
+        }
+        .onDisappear {
+            if let monitor = deleteKeyMonitor { NSEvent.removeMonitor(monitor) }
+            deleteKeyMonitor = nil
         }
         .overlay {
             if model.items.isEmpty && !model.isScanning {
