@@ -333,4 +333,25 @@ import Testing
         #expect(result["t02"]?.likelyExtra == true)
         for id in ["t03", "t01", "t00"] { #expect((result[id]?.confidence ?? 0) >= 0.8) }
     }
+
+    // MARK: - 0.3.21 report: Flux disc 2, a regular chapter against the special placed after the season
+
+    @Test func aSpecialDoesNotOutscoreARegularEpisodeThatFitsLengthAndPosition() {
+        let runtimes = [51, 60, 50, 54, 51, 60]
+        var list = runtimes.enumerated().map { index, runtime in
+            EpisodeInfo(id: 100 + index, season: 13, number: index + 1, name: "Chapter \(index + 1)", runtime: runtime,
+                        aired: "2021-1\(index < 2 ? 0 : 1)-\(10 + index)")
+        }
+        list.append(EpisodeInfo(id: 900, season: 0, number: 158, name: "Eve of the Daleks", runtime: 59, aired: "2022-01-01", airsAfterSeason: 13))
+        list.append(EpisodeInfo(id: 901, season: 0, number: 162, name: "Another special", runtime: 60, aired: "2022-04-17"))
+        let files = [EpisodeFile(id: "d1t00", disc: 1, titleIndex: 0, duration: 51 * 60),
+                     EpisodeFile(id: "d1t01", disc: 1, titleIndex: 1, duration: 60 * 60),
+                     EpisodeFile(id: "d1t04", disc: 1, titleIndex: 4, duration: 54 * 60),
+                     EpisodeFile(id: "d2t02", disc: 2, titleIndex: 2, duration: 59.9 * 60)]
+        // Credits of the next-time trailer and of the chapter itself: the chapter has more of them than the special.
+        let evidence = ImageEvidence.FileEvidence(similarity: [104: 0.98, 105: 0.76, 900: 0.65], strength: 0.32)
+        let result = EpisodeAssigner.assign(files: files, season: 13, episodes: list, images: ["d2t02": evidence, "d1t04": ImageEvidence.FileEvidence(similarity: [103: 1.0], strength: 0.9)])
+        #expect(result["d2t02"]?.episode?.number == 6)
+        #expect(result["d2t02"]?.episode?.season == 13)
+    }
 }

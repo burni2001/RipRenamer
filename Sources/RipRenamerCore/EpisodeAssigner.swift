@@ -147,6 +147,9 @@ public enum EpisodeAssigner {
             let evidence = images[file.id]
             // Credits or frames that clearly single out one episode outweigh the disc order.
             let decisive = (evidence?.strength ?? 0) >= 0.5 && (evidence?.similarity.values.contains { $0 >= 0.75 } ?? false)
+            let position = Double((expected[file.id] ?? 0) + offset)
+            let bestFittingRegular = seasonEpisodes.enumerated().filter { runtimeScore(file: file, episode: $0.element) >= 1 }
+                .map { exp(-abs(Double($0.offset) - position) / 1.5) }.filter { $0 >= 0.2 }.max() ?? 0.5
             for (index, episode) in candidates.enumerated() {
                 let orderScore: Double
                 if specialsDisc {
@@ -157,7 +160,9 @@ public enum EpisodeAssigner {
                 } else {
                     // A special can sit anywhere on a disc. One that fits the file's length clearly is a real
                     // alternative to a regular episode whose length is off (a Christmas special in a season box).
-                    orderScore = runtimeScore(file: file, episode: episode) >= 1 ? 0.5 : 0.2
+                    // But no better than a regular episode of the season that fits the file's length as well and
+                    // whose disc position is plausible: then the evidence decides, not a special's free position.
+                    orderScore = runtimeScore(file: file, episode: episode) >= 1 ? min(0.5, bestFittingRegular) : 0.2
                 }
                 var runtime = runtimeScore(file: file, episode: episode)
                 // An episode without credits data can't be confirmed; next to clear evidence for others it is unlikely.
