@@ -403,8 +403,43 @@ import Testing
         let result = EpisodeAssigner.assign(files: files, season: 0, episodes: specials(),
                                             images: ["t00": evidence, "t01": evidence, "t02": evidence])
         #expect(result["t00"]?.episode?.id == 7)
+        // 46:27 + 44:35 = 91:02, within 5 % of the 88:07 file: the two are the parts of a split version.
+        #expect(result["t01"]?.splitOf == "t00")
+        #expect(result["t02"]?.splitOf == "t00")
+        #expect(result["t01"]?.episode == nil)
+    }
+
+    @Test func partsThatDoNotAddUpAreMakingOfs() {
+        let evidence = ImageEvidence.FileEvidence(similarity: [7: 0.92], strength: 0.9)
+        let files = [EpisodeFile(id: "t00", disc: 1, titleIndex: 0, duration: 88 * 60),
+                     EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 30 * 60),
+                     EpisodeFile(id: "t02", disc: 1, titleIndex: 2, duration: 20 * 60)]
+        let result = EpisodeAssigner.assign(files: files, season: 0, episodes: specials(),
+                                            images: ["t00": evidence, "t01": evidence, "t02": evidence])
+        #expect(result["t01"]?.splitOf == nil)
         #expect(result["t01"]?.likelyExtra == true)
-        #expect(result["t02"]?.likelyExtra == true)
+    }
+
+    @Test func aSiblingOfTheNewSeriesPullsASpecialToItsOwnEra() {
+        // 60th Anniversary disc: t02 is sure of E162 (credits), t01 has weak evidence split between 2005 and 2023.
+        let sure = ImageEvidence.FileEvidence(similarity: [8: 1.0], strength: 0.9)
+        let weak = ImageEvidence.FileEvidence(similarity: [1: 0.55, 8: 0.5], strength: 0.5)
+        let files = [EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 57 * 60),
+                     EpisodeFile(id: "t02", disc: 1, titleIndex: 2, duration: 57 * 60 + 24)]
+        let result = EpisodeAssigner.assign(files: files, season: 0, episodes: specials(),
+                                            images: ["t01": weak, "t02": sure])
+        #expect(result["t02"]?.episode?.id == 8)
+        #expect(result["t01"]?.episode?.id != 1)
+    }
+
+    @Test func specialsOfARelatedTMDBSeriesAreAdoptedByTitleAndDate() {
+        var own = TMDBSeries(tvID: 1, episodes: [])
+        let other = TMDBSeries(tvID: 2, episodes: [TMDBEpisode(season: 0, number: 1, runtime: 59, airDate: "2023-11-25",
+                                                              directors: ["Rachel Talalay"], name: "The Star Beast")])
+        let list = [EpisodeInfo(id: 8, season: 0, number: 162, name: "The Star Beast", runtime: 57, aired: "2023-11-25")]
+        own.adoptForeignSpecials(from: other, for: list)
+        #expect(own.credits(for: list)[8]?.directors == ["Rachel Talalay"])
+        #expect(own.episode(for: list[0])?.tvID == 2)
     }
 
     @Test func aShortFileOnASeasonDiscIsAnExtraNotAnEpisode() {

@@ -24,9 +24,13 @@ public struct EpisodeAssignment: Sendable, Equatable {
     public var likelyExtra: Bool
     /// The best candidates with their partial scores, for the report: why this episode and not another.
     public var ranking: [String]
+    /// The file is one part of a split version of an episode: the ID of the file that holds the whole episode,
+    /// or "" when the parts add up to the listed runtime and no file holds it whole.
+    public var splitOf: String?
 
     public init(episode: EpisodeInfo?, confidence: Double, notes: [String] = [], likelyExtra: Bool = false,
-                ranking: [String] = []) {
+                ranking: [String] = [], splitOf: String? = nil) {
+        self.splitOf = splitOf
         self.ranking = ranking
         self.episode = episode
         self.confidence = confidence
@@ -138,6 +142,36 @@ public enum EpisodeAssigner {
         let (expected, guessed) = expectedPositions(files: files)
         let ordered = files.sorted { order($0) < order($1) }
 
+        // Two or more files with credits or frames for the same episode that each are far too short for it, and
+        // whose lengths add up to that episode (or to another file of the disc): the parts of a split version.
+        var splitParts: [String: (of: String, episode: String)] = [:]
+        for episode in candidates {
+            let pointing = ordered.filter { file in
+                guard let evidence = images[file.id], evidence.strength >= 0.5,
+                      let top = evidence.similarity.max(by: { $0.value < $1.value }) else { return false }
+                return top.key == episode.id && top.value >= 0.8
+                    && lengthFarOff(minutes: file.duration / 60, episode: episode) && !userEpisodes.contains(file.id)
+            }
+            guard pointing.count >= 2 else { continue }
+            let total = pointing.reduce(0) { $0 + $1.duration }
+            let ids = Set(pointing.map(\.id))
+            if let whole = ordered.first(where: { !ids.contains($0.id) && $0.duration > 0 && abs(total - $0.duration) <= $0.duration * 0.05 }) {
+                for file in pointing { splitParts[file.id] = (whole.id, episode.name ?? "") }
+            } else if let listed = episode.runtime(near: total / 60), listed > 0, abs(total / 60 - Double(listed)) <= Double(listed) * 0.05 {
+                for file in pointing { splitParts[file.id] = ("", episode.name ?? "") }
+            }
+        }
+
+        // Files of one disc belong together in time: where other files are sure of an episode (credits or frames),
+        // a special that aired years away from those is unlikely for a file nothing singles out.
+        var anchors: [(file: String, day: Int)] = []
+        for file in ordered {
+            guard let evidence = images[file.id], evidence.strength >= 0.5 else { continue }
+            for episode in candidates where (evidence.similarity[episode.id] ?? 0) >= 0.99 {
+                if let day = episode.aired.flatMap({ TMDBSeries.day($0) }) { anchors.append((file.id, day)) }
+            }
+        }
+
         // Score every file against every candidate.
         var scores: [[Double]] = []
         var parts: [[(order: Double, runtime: Double, image: Double?)]] = []
@@ -190,6 +224,11 @@ public enum EpisodeAssigner {
                 if runtime == 0, let listed = episode.runtime(near: file.duration / 60), listed > 0, file.duration > 0,
                    abs(file.duration / 60 - Double(listed)) > lengthMisfit(Double(listed)) {
                     total *= lengthFarOff(minutes: file.duration / 60, episode: episode) ? 0.4 : 0.7
+                }
+                if episode.season == 0, let day = episode.aired.flatMap({ TMDBSeries.day($0) }),
+                   !((evidence?.strength ?? 0) >= 0.5 && (evidence?.similarity[episode.id] ?? 0) >= 0.99),
+                   let nearest = anchors.filter({ $0.file != file.id }).map({ abs($0.day - day) }).min() {
+                    total *= 0.6 + 0.4 * exp(-Double(nearest) / 365 / 1.5)
                 }
                 row.append(total)
                 partRow.append((orderScore, runtime, image))
@@ -245,6 +284,14 @@ public enum EpisodeAssigner {
         }
         let takenElsewhere = Set(assignment.compactMap { $0 })
         for (fileIndex, file) in ordered.enumerated() {
+            if let part = splitParts[file.id] {
+                result[file.id] = EpisodeAssignment(
+                    episode: nil, confidence: 0,
+                    notes: ["Part of a split version of \"\(part.episode)\": the parts add up to the length of "
+                            + (part.of.isEmpty ? "the episode" : "another file of this disc")],
+                    splitOf: part.of)
+                continue
+            }
             guard let episodeIndex = assignment[fileIndex] else {
                 result[file.id] = EpisodeAssignment(
                     episode: nil, confidence: 0,

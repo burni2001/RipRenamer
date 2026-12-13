@@ -722,6 +722,22 @@ final class ScanModel {
                     if let counterpart = airedByID[episode.id] { seasons.insert(counterpart.season) }
                 }
                 group.tmdb = try? await TMDBClient(key: settings.tmdbKey).series(tvdbID: series.id, seasons: Array(seasons).sorted())
+                // TMDB keeps some specials under a related series (the 2023 Doctor Who specials): look there for the
+                // specials of this one that TMDB has no episode for.
+                if var own = group.tmdb {
+                    var seen = Set<Int>()
+                    let specials = (group.aired + group.episodes + group.altEpisodes).filter { $0.season == 0 && seen.insert($0.id).inserted }
+                    if specials.contains(where: { $0.aired != nil && own.episode(for: $0) == nil }) {
+                        let client = TMDBClient(key: settings.tmdbKey)
+                        for sibling in group.candidates.filter({ $0.id != series.id }).prefix(4) {
+                            if Task.isCancelled { return }
+                            if let other = try? await client.series(tvdbID: sibling.id, seasons: [0]) {
+                                own.adoptForeignSpecials(from: other, for: specials)
+                            }
+                        }
+                        group.tmdb = own
+                    }
+                }
                 if let tmdb = group.tmdb {
                     group.aired = tmdb.applyRuntimes(to: group.aired)
                     let runtimes = Dictionary(group.aired.compactMap { episode in episode.runtime.map { (episode.id, $0) } },
@@ -924,7 +940,7 @@ final class ScanModel {
             if Task.isCancelled { return }
             statusText = "Loading episode stills \(index + 1) of \(candidates.count)…"
             if let url = await stillCache.still(for: episode) { stills[episode.id, default: []].append(url) }
-            if !settings.tmdbKey.isEmpty, let tvID = group.tmdb?.tvID, let tmdb = group.tmdb?.episode(for: episode),
+            if !settings.tmdbKey.isEmpty, let tmdb = group.tmdb?.episode(for: episode), let tvID = tmdb.tvID ?? group.tmdb?.tvID,
                let remotes = try? await TMDBClient(key: settings.tmdbKey).stills(tvID: tvID, season: tmdb.season, number: tmdb.number) {
                 for (offset, remote) in remotes.enumerated() {
                     if let url = await stillCache.image(remote, name: "tmdb-\(tvID)-\(tmdb.season)-\(tmdb.number)-\(offset)") {
@@ -990,6 +1006,14 @@ final class ScanModel {
                                             userEpisodes: Set(members.filter { kindOverrides[$0.url] == .episode }.map { $0.url.path }))
         for item in members {
             let assignment = result[item.url.path]
+            if let whole = assignment?.splitOf, kindOverrides[item.url] == nil,
+               let index = items.firstIndex(where: { $0.url == item.url }) {
+                // The parts of a split version: a duplicate of the whole episode, no episode of its own.
+                let target = whole.isEmpty ? "the episode" : (URL(fileURLWithPath: whole).lastPathComponent)
+                items[index].classification = Classification(
+                    kind: .duplicate, confidence: 0.8,
+                    reasons: ["Duplicate (split version of \(target)): " + (assignment?.notes.first ?? "")])
+            }
             var confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)
             var notes = assignment?.notes ?? []
             // The episode may be right but its number depends on an order nobody confirmed: never rename on its own.

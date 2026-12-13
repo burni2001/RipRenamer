@@ -12,10 +12,13 @@ public struct TMDBEpisode: Sendable, Equatable {
     public var guests: [String]
     public var stills: [URL]
     public var name: String?
+    /// The TMDB series the episode lives in, when it is not the one it was looked up for (nil: that one).
+    public var tvID: Int?
 
     public init(season: Int, number: Int, runtime: Int? = nil, airDate: String? = nil, writers: [String] = [],
-                directors: [String] = [], guests: [String] = [], stills: [URL] = [], name: String? = nil) {
+                directors: [String] = [], guests: [String] = [], stills: [URL] = [], name: String? = nil, tvID: Int? = nil) {
         self.name = name
+        self.tvID = tvID
         self.season = season
         self.number = number
         self.runtime = runtime
@@ -31,10 +34,32 @@ public struct TMDBEpisode: Sendable, Equatable {
 public struct TMDBSeries: Sendable, Equatable {
     public var tvID: Int?
     public var episodes: [TMDBEpisode]
+    /// Specials TheTVDB lists under this series but TMDB keeps under a related series (the 2023 specials of Doctor Who
+    /// are in the new series on TMDB, but in the 2005 one on TheTVDB), found by title and air date.
+    public var foreign: [TMDBEpisode] = []
 
     public init(tvID: Int? = nil, episodes: [TMDBEpisode] = []) {
         self.tvID = tvID
         self.episodes = episodes
+    }
+
+    /// Adds the specials of `other` (a related series' specials) that match a TheTVDB special of `list` which this
+    /// series has no TMDB episode for: same air date (±1 day) and the same title in one of its names.
+    public mutating func adoptForeignSpecials(from other: TMDBSeries, for list: [EpisodeInfo]) {
+        guard let otherID = other.tvID else { return }
+        for info in list where info.season == 0 && episode(for: info) == nil {
+            guard let aired = info.aired.flatMap({ Self.day($0) }) else { continue }
+            let titles = Set(info.allNames.map(CreditMatcher.normalize))
+            let hits = other.episodes.filter { candidate in
+                guard let date = candidate.airDate.flatMap({ Self.day($0) }), abs(date - aired) <= 1 else { return false }
+                return candidate.name.map { titles.contains(CreditMatcher.normalize($0)) } ?? false
+            }
+            guard hits.count == 1, !foreign.contains(where: { $0.tvID == otherID && $0.season == hits[0].season && $0.number == hits[0].number })
+            else { continue }
+            var adopted = hits[0]
+            adopted.tvID = otherID
+            foreign.append(adopted)
+        }
     }
 
     /// The TMDB episode for a TheTVDB episode. Regular episodes by season and number (aired order);
@@ -42,13 +67,25 @@ public struct TMDBSeries: Sendable, Equatable {
     public func episode(for episode: EpisodeInfo) -> TMDBEpisode? {
         if episode.season == 0 {
             guard let aired = episode.aired?.prefix(10), aired.count == 10 else { return nil }
-            let sameDay = episodes.filter { $0.season == 0 && $0.airDate?.prefix(10) == aired }
-            if sameDay.count <= 1 { return sameDay.first }
-            // Several specials on one day (the episode and its "Extra" show): only a matching title links them.
+            if let own = ownSpecial(for: episode, aired: String(aired)) { return own }
             let titles = Set(episode.allNames.map(CreditMatcher.normalize))
-            let named = sameDay.filter { tmdb in tmdb.name.map { titles.contains(CreditMatcher.normalize($0)) } ?? false }
-            return named.count == 1 ? named[0] : nil
+            return foreign.first { f in
+                f.airDate.map({ String($0.prefix(10)) }) == String(aired) && (f.name.map { titles.contains(CreditMatcher.normalize($0)) } ?? false)
+            }
         }
+        return regularEpisode(for: episode)
+    }
+
+    private func ownSpecial(for episode: EpisodeInfo, aired: String) -> TMDBEpisode? {
+        let sameDay = episodes.filter { $0.season == 0 && $0.airDate.map { String($0.prefix(10)) } == aired }
+        if sameDay.count <= 1 { return sameDay.first }
+        // Several specials on one day (the episode and its "Extra" show): only a matching title links them.
+        let titles = Set(episode.allNames.map(CreditMatcher.normalize))
+        let named = sameDay.filter { tmdb in tmdb.name.map { titles.contains(CreditMatcher.normalize($0)) } ?? false }
+        return named.count == 1 ? named[0] : nil
+    }
+
+    private func regularEpisode(for episode: EpisodeInfo) -> TMDBEpisode? {
         let byNumber = episodes.first { $0.season == episode.season && $0.number == episode.number }
         // TheTVDB and TMDB sometimes number a season differently. When the air date of the numbered episode
         // is off but exactly one episode of the season aired on TheTVDB's date, that one is meant.
