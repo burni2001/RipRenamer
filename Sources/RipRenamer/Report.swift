@@ -36,6 +36,7 @@ extension ScanModel {
         }
         var out: [String] = []
         out.append("RipRenamer \(version) report (\(scopeTitle(scope)))")
+        if isScanning || isMatching { out.append("!! Match still running, results incomplete: copy the report again when it has finished.") }
         out.append("Folder: \(lastScannedFolder ?? settings.inboxFolder)")
         out.append("Files scanned: \(items.count), in this report: \(chosen.count)")
         out.append("Episode order: \(settings.episodeOrder.rawValue), frame/credit check: \(settings.compareStills ? "on" : "off"), "

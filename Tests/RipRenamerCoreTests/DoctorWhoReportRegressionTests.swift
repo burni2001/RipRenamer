@@ -478,4 +478,23 @@ import Testing
         #expect(rank.first?.contains("evidence 1.00") == true)
         #expect(result["t01"]?.splitOf == "t00")
     }
+
+    @Test func theFileWithFewerAudioTracksAndTheSameLengthIsAnAlternateVersion() {
+        // 60th Anniversary D1: t02 (57:24, six tracks) and t01 (57:05, one track) are the same episode.
+        let files = [EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 57 * 60 + 5, audioTrackCount: 1),
+                     EpisodeFile(id: "t02", disc: 1, titleIndex: 2, duration: 57 * 60 + 24, audioTrackCount: 6)]
+        let sure = ImageEvidence.FileEvidence(similarity: [8: 1.0], strength: 0.9)
+        let result = EpisodeAssigner.assign(files: files, season: 0, episodes: specials(), images: ["t02": sure])
+        #expect(result["t01"]?.alternateOf == "t02")
+        #expect(result["t01"]?.episode == nil)
+        #expect(result["t02"]?.episode?.id == 8)
+    }
+
+    @Test func sameLengthWithEqualTracksOrOtherDiscsIsNoAlternate() {
+        let a = EpisodeFile(id: "a", disc: 1, titleIndex: 0, duration: 3000, audioTrackCount: 2)
+        let b = EpisodeFile(id: "b", disc: 1, titleIndex: 1, duration: 3010, audioTrackCount: 2)
+        let c = EpisodeFile(id: "c", disc: 2, titleIndex: 0, duration: 3005, audioTrackCount: 6)
+        #expect(EpisodeAssigner.alternateVersions([a, b]).isEmpty)
+        #expect(EpisodeAssigner.alternateVersions([a, c]).isEmpty)
+    }
 }

@@ -729,7 +729,14 @@ final class ScanModel {
                     let specials = (group.aired + group.episodes + group.altEpisodes).filter { $0.season == 0 && seen.insert($0.id).inserted }
                     if specials.contains(where: { $0.aired != nil && own.episode(for: $0) == nil }) {
                         let client = TMDBClient(key: settings.tmdbKey)
-                        for sibling in group.candidates.filter({ $0.id != series.id }).prefix(4) {
+                        // The disc label may be short ("Dr Who"): the series' own name finds the related series of that name.
+                        var related = group.candidates
+                        if let byName = try? await cachedSeriesMatch(query: Edition.strip(series.name), year: nil, database: database) {
+                            related += byName.filter { found in !related.contains { $0.id == found.id } }
+                        }
+                        let ownName = CreditMatcher.normalize(series.name)
+                        let siblings = related.filter { $0.id != series.id && CreditMatcher.normalize($0.name) == ownName }
+                        for sibling in siblings.prefix(4) {
                             if Task.isCancelled { return }
                             if let other = try? await client.series(tvdbID: sibling.id, seasons: [0]) {
                                 own.adoptForeignSpecials(from: other, for: specials)
@@ -994,7 +1001,7 @@ final class ScanModel {
         let members = episodeItems.filter { ScanModel.groupKey(for: $0) == groupKey }
         let files = members.map {
             EpisodeFile(id: $0.url.path, disc: $0.label.disc, titleIndex: $0.label.titleIndex,
-                        duration: $0.info?.duration ?? 0)
+                        duration: $0.info?.duration ?? 0, audioTrackCount: $0.info?.audio.count ?? 0)
         }
         let memberPaths = Set(members.map { $0.url.path })
         let outliers = AudioOutlier.find(Dictionary(members.compactMap { item in
@@ -1006,6 +1013,12 @@ final class ScanModel {
                                             userEpisodes: Set(members.filter { kindOverrides[$0.url] == .episode }.map { $0.url.path }))
         for item in members {
             let assignment = result[item.url.path]
+            if let whole = assignment?.alternateOf, kindOverrides[item.url] == nil,
+               let index = items.firstIndex(where: { $0.url == item.url }) {
+                items[index].classification = Classification(
+                    kind: .duplicate, confidence: 0.8,
+                    reasons: ["Duplicate (alternate version of \(URL(fileURLWithPath: whole).lastPathComponent)): same length, fewer audio tracks"])
+            }
             if let whole = assignment?.splitOf, kindOverrides[item.url] == nil,
                let index = items.firstIndex(where: { $0.url == item.url }) {
                 // The parts of a split version: a duplicate of the whole episode, no episode of its own.

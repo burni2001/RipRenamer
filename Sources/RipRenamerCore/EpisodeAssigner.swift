@@ -6,8 +6,11 @@ public struct EpisodeFile: Sendable, Equatable {
     public var disc: Int?
     public var titleIndex: Int?
     public var duration: TimeInterval
+    /// How many audio tracks the file has (0: unknown).
+    public var audioTrackCount: Int
 
-    public init(id: String, disc: Int?, titleIndex: Int?, duration: TimeInterval) {
+    public init(id: String, disc: Int?, titleIndex: Int?, duration: TimeInterval, audioTrackCount: Int = 0) {
+        self.audioTrackCount = audioTrackCount
         self.id = id
         self.disc = disc
         self.titleIndex = titleIndex
@@ -27,9 +30,12 @@ public struct EpisodeAssignment: Sendable, Equatable {
     /// The file is one part of a split version of an episode: the ID of the file that holds the whole episode,
     /// or "" when the parts add up to the listed runtime and no file holds it whole.
     public var splitOf: String?
+    /// The file is an alternate version of this other file (same disc, same length, fewer audio tracks).
+    public var alternateOf: String?
 
     public init(episode: EpisodeInfo?, confidence: Double, notes: [String] = [], likelyExtra: Bool = false,
-                ranking: [String] = [], splitOf: String? = nil) {
+                ranking: [String] = [], splitOf: String? = nil, alternateOf: String? = nil) {
+        self.alternateOf = alternateOf
         self.splitOf = splitOf
         self.ranking = ranking
         self.episode = episode
@@ -54,6 +60,21 @@ public enum EpisodeAssigner {
                               images rawImages: [String: ImageEvidence.FileEvidence] = [:],
                               outliers: [String: String] = [:],
                               userEpisodes: Set<String> = []) -> [String: EpisodeAssignment] {
+        // Two files of one disc of (nearly) the same length where one has far fewer audio tracks: the poorer one is an
+        // alternate version of the same episode (original cut, audio description) and takes no episode.
+        let alternates = alternateVersions(files)
+        if !alternates.isEmpty {
+            var result = assign(files: files.filter { alternates[$0.id] == nil }, season: season, episodes: episodes,
+                                images: rawImages.filter { alternates[$0.key] == nil }, outliers: outliers.filter { alternates[$0.key] == nil },
+                                userEpisodes: userEpisodes)
+            for (id, whole) in alternates where !userEpisodes.contains(id) {
+                result[id] = EpisodeAssignment(
+                    episode: nil, confidence: 0,
+                    notes: ["Alternate version of another file of this disc (same length, fewer audio tracks): check it by hand"],
+                    alternateOf: whole)
+            }
+            return result
+        }
         // Files that differ clearly from the rest of the batch (other audio languages) are likely extras:
         // they get no episode, so they don't take one from a real episode.
         if !outliers.isEmpty {
@@ -81,6 +102,20 @@ public enum EpisodeAssigner {
         guard offset != 0 else { return first }
         return assignPass(files: files, season: season, episodes: episodes, images: images, offset: offset,
                           userEpisodes: userEpisodes)
+    }
+
+    /// File ID → the ID of the richer file it duplicates: same disc, lengths within 2 %, at most half the audio tracks.
+    static func alternateVersions(_ files: [EpisodeFile]) -> [String: String] {
+        var result: [String: String] = [:]
+        for file in files where file.audioTrackCount > 0 && file.duration > 0 {
+            let richer = files.filter { other in
+                other.id != file.id && other.disc == file.disc && other.duration > 0
+                    && abs(other.duration - file.duration) <= file.duration * 0.02
+                    && other.audioTrackCount >= max(2, file.audioTrackCount * 2)
+            }.max { $0.audioTrackCount < $1.audioTrackCount }
+            if let richer { result[file.id] = richer.id }
+        }
+        return result
     }
 
     /// An episode that comes out on top for three or more files (a two-parter with the whole staff in its credits,
