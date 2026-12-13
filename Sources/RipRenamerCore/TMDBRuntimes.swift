@@ -60,7 +60,7 @@ public struct TMDBSeries: Sendable, Equatable {
         return sameDay.count == 1 ? sameDay[0] : byNumber
     }
 
-    /// TheTVDB's episodes numbered the way TMDB (and so Jellyfin with TMDB as episode source) numbers them.
+    /// TheTVDB's episodes numbered the way TMDB (and so a media server with TMDB as episode source) numbers them.
     /// Each episode is found by its title, else by its air date, else by its number; the ID stays TheTVDB's.
     /// Episodes TMDB doesn't know keep TheTVDB's numbers.
     public func relabel(_ list: [EpisodeInfo]) -> [EpisodeInfo] {

@@ -14,7 +14,7 @@ final class AppSettings {
     var ffprobePath: String { didSet { defaults.set(ffprobePath, forKey: Keys.ffprobe) } }
     var compareStills: Bool { didSet { defaults.set(compareStills, forKey: Keys.compareStills) } }
     var episodeOrder: EpisodeOrder { didSet { defaults.set(episodeOrder.rawValue, forKey: Keys.order) } }
-    /// Season and episode numbers as on TMDB (Jellyfin's default episode source) instead of TheTVDB.
+    /// Season and episode numbers as on TMDB (a common episode source of media servers) instead of TheTVDB.
     var numberByTMDB: Bool { didSet { defaults.set(numberByTMDB, forKey: Keys.numberByTMDB) } }
     /// TheTVDB series the user picked per search text, e.g. "doctor who" → 78804.
     var seriesChoices: [String: Int] { didSet { defaults.set(seriesChoices, forKey: Keys.seriesChoices) } }

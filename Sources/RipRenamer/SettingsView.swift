@@ -75,7 +75,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Series")
                 } footer: {
-                    Text("Use the same source as Jellyfin's first episode metadata downloader. With TheTVDB, the episode order applies: Automatic looks at episode files already in your library and uses the numbering they follow (aired or DVD); otherwise pick the order you use in Jellyfin (Edit Metadata → Display Order). Comparing stills needs ffmpeg and takes about a minute per season.")
+                    Text("Use the same source as your media server's episode metadata downloader. With TheTVDB, the episode order applies: Automatic looks at episode files already in your library and uses the numbering they follow (aired or DVD); otherwise pick the order your media server uses (display order). Comparing stills needs ffmpeg and takes about a minute per season.")
                 }
                 Section {
                     TextField("ffprobe path", text: $settings.ffprobePath, prompt: Text("Automatic"))

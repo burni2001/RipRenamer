@@ -20,7 +20,7 @@ public enum EpisodeOrder: String, Sendable, CaseIterable, Identifiable {
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .aired: return "Aired (Jellyfin default)"
+        case .aired: return "Aired (usual default)"
         case .dvd: return "DVD"
         case .auto: return "Automatic (learn from library)"
         }

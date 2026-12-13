@@ -600,7 +600,7 @@ final class ScanModel {
             // The aired list always: TMDB's data is keyed by it.
             group.aired = try await database.episodes(seriesID: series.id, order: .aired, language: group.language)
             group.episodes = group.aired
-            // Jellyfin with TMDB as episode source numbers episodes as TMDB does: name the files the same way.
+            // A media server with TMDB as episode source numbers episodes as TMDB does: name the files the same way.
             var numberedByTMDB = false
             if settings.numberByTMDB, !settings.tmdbKey.isEmpty {
                 statusText = "Loading episode details from TMDB…"
@@ -610,7 +610,7 @@ final class ScanModel {
                     group.aired = tmdb.applyRuntimes(to: group.aired)
                     group.episodes = tmdb.relabel(group.aired)
                     group.order = .aired
-                    group.orderNote = "Numbered as on TMDB (the episode source of Jellyfin)"
+                    group.orderNote = "Numbered as on TMDB (the episode source of most media servers)"
                     numberedByTMDB = true
                 }
                 lap("Episode details (TMDB, all seasons)", since: tmdbStart, detail: detail)
