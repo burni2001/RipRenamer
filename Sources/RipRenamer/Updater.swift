@@ -52,7 +52,21 @@ enum Updater {
         let alert = NSAlert()
         alert.messageText = "Version \(release.version) is available"
         let notes = release.notes.isEmpty ? "No release notes." : release.notes
-        alert.informativeText = "You have \(currentVersion).\n\n\(String(notes.prefix(1500)))"
+        alert.informativeText = "You have \(currentVersion)."
+        // A fixed-size notes area that scrolls, so the dialog is the same size for every release.
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 300))
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 500, height: 300))
+        text.isEditable = false
+        text.font = .systemFont(ofSize: NSFont.systemFontSize)
+        text.string = notes
+        text.textContainerInset = NSSize(width: 6, height: 6)
+        text.isVerticallyResizable = true
+        text.autoresizingMask = [.width]
+        text.textContainer?.widthTracksTextView = true
+        scroll.documentView = text
+        alert.accessoryView = scroll
         alert.addButton(withTitle: "Install and Relaunch")
         alert.addButton(withTitle: "Later")
         return alert.runModal() == .alertFirstButtonReturn
