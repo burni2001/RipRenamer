@@ -116,6 +116,8 @@ struct EpisodeProposal: Equatable {
 @Observable
 final class ScanModel {
     var items: [ScanItem] = []
+    /// Rows selected in the file list; read by the Move to Trash menu command.
+    var selection = Set<URL>()
     var kindOverrides: [URL: MediaKind] = [:]
     var proposals: [URL: MovieProposal] = [:]
     var seriesGroups: [String: SeriesGroup] = [:]
@@ -369,7 +371,9 @@ final class ScanModel {
         guard canTrash else { return }
         var trashed = Set<URL>()
         var failed: [String] = []
-        for url in urls.sorted(by: { $0.path < $1.path }) {
+        // Only files still in the list: a stale selection never trashes anything else.
+        let listed = Set(items.map(\.url))
+        for url in urls.filter(listed.contains).sorted(by: { $0.path < $1.path }) {
             do {
                 try FileManager.default.trashItem(at: url, resultingItemURL: nil)
                 trashed.insert(url)
@@ -378,6 +382,7 @@ final class ScanModel {
             }
         }
         items.removeAll { trashed.contains($0.url) }
+        selection.subtract(trashed)
         for url in trashed {
             kindOverrides[url] = nil
             proposals[url] = nil
