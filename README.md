@@ -2,7 +2,7 @@
 
 # RipRenamer
 
-RipRenamer is a macOS app for people who rip their own DVDs and Blu-rays with MakeMKV and keep them in a Jellyfin library. It reads the rips, works out which movie or episode each file is, and renames and files them with scene-style names. Rips can be started from the app, too.
+RipRenamer is a macOS app for people who rip their own DVDs and Blu-rays with MakeMKV and keep them in a media library (Jellyfin, Plex, Emby, Kodi and others). It reads the rips, works out which movie or episode each file is, and renames and files them with scene-style names. Rips can be started from the app, too.
 
 ![RipRenamer main window](docs/screenshot.png)
 
@@ -22,8 +22,8 @@ RipRenamer is a macOS app for people who rip their own DVDs and Blu-rays with Ma
 - The details pane shows the episode still next to the closest frame of the file, so you can check a match by eye. Right-click a file to treat it as movie, episode or extra, or to ignore it.
 
 **Naming and filing**
-- Scene-style names such as `Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-boe.mkv`. In Settings → Naming you choose which parts appear: episode title, edition, language, resolution, source, REMUX, HDR and bit depth, video and audio codec, audio channels and your release group tag.
-- Renames in place, or moves files into your Jellyfin library: episodes into the existing series and season folder, movies into the first Movies folder. Copies are verified with SHA-256 and files are never overwritten.
+- Scene-style names, a naming convention that media servers recognize, such as `Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-boe.mkv`. In Settings → Naming you choose which parts appear: episode title, edition, language, resolution, source, REMUX, HDR and bit depth, video and audio codec, audio channels and your release group tag.
+- Renames in place, or moves files into your library: episodes into the existing series and season folder, movies into the first Movies folder. Copies are verified with SHA-256 and files are never overwritten.
 - Every run is written to a journal and can be undone.
 - Matching subtitle files move along with their video.
 
