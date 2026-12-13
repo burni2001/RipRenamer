@@ -475,6 +475,7 @@ public enum EpisodeAssigner {
             // Credits that clearly belong to an episode this file is far too short or long for, while another file of the
             // folder has the right length for it: a making-of or trailer of that episode, whatever else fits its length.
             var makingOf = false
+            var pointedTo: EpisodeInfo?
             if let own, own.strength >= 0.5,
                let top = own.similarity.filter({ $0.value >= 0.8 }).max(by: { $0.value < $1.value }),
                let target = candidates.first(where: { $0.id == top.key }),
@@ -482,6 +483,7 @@ public enum EpisodeAssigner {
                files.contains(where: { $0.id != file.id && runtimeScore(file: $0, episode: target) >= 1 }) {
                 farOff = true
                 makingOf = true
+                pointedTo = target
             }
             if (farOff || (!supported && (lengthOff || unconfirmed))) && !userEpisodes.contains(file.id) {
                 likelyExtra = true
@@ -499,6 +501,23 @@ public enum EpisodeAssigner {
                 result[file.id] = EpisodeAssignment(
                     episode: nil, confidence: 0,
                     notes: ["No special stands out among \(fittingCount) of about this length: check it by hand"])
+                continue
+            }
+            if likelyExtra {
+                // One clear statement instead of the scoring notes of an episode the file is not.
+                let minutes = Int((file.duration / 60).rounded())
+                var text = "Looks like an extra (\(minutes) min): "
+                if let target = pointedTo, let name = target.name {
+                    let listed = target.runtime(near: file.duration / 60).map { ", \($0) min" } ?? ""
+                    text += "its credits or frames belong to \"\(name)\" (\(target.code)\(listed)), which this file is far too short for"
+                } else if farOff, let listed = episode.runtime(near: file.duration / 60) {
+                    text += "its length is far off the \(listed) min of the closest episode"
+                } else {
+                    text += lengthOff ? "its length fits no episode" : "no credits or frames match an episode"
+                }
+                result[file.id] = EpisodeAssignment(
+                    episode: episode, confidence: min(confidence, 0.3),
+                    notes: [text + ". Pick an episode by hand if it is one."], likelyExtra: true)
                 continue
             }
             let ranking = scores[fileIndex].enumerated().sorted { $0.element > $1.element }.prefix(4).map { offset, total in
