@@ -64,7 +64,15 @@ public enum EpisodeAssigner {
             }
             return result
         }
-        let images = removingHubs(rawImages)
+        // Files far too short or long for the episode they point to (making-of, split parts) are no votes for a hub.
+        let byID = Dictionary(episodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let lengths = Dictionary(files.map { ($0.id, $0.duration) }, uniquingKeysWith: { first, _ in first })
+        let voters = Set(rawImages.filter { id, evidence in
+            guard let top = evidence.similarity.max(by: { $0.value < $1.value }), let episode = byID[top.key],
+                  let duration = lengths[id] else { return true }
+            return !lengthFarOff(minutes: duration / 60, episode: episode)
+        }.keys)
+        let images = removingHubs(rawImages, voters: voters)
         let first = assignPass(files: files, season: season, episodes: episodes, images: images, offset: 0,
                                userEpisodes: userEpisodes)
         // Titles missing from the folder (moved away, ripped elsewhere) shift every disc position.
@@ -78,9 +86,10 @@ public enum EpisodeAssigner {
     /// An episode that comes out on top for three or more files (a two-parter with the whole staff in its credits,
     /// a generic still) says nothing about any of them: only one file can be that episode. Such episodes are
     /// dropped from the evidence before the rest is compared again.
-    public static func removingHubs(_ images: [String: ImageEvidence.FileEvidence]) -> [String: ImageEvidence.FileEvidence] {
+    public static func removingHubs(_ images: [String: ImageEvidence.FileEvidence],
+                                    voters: Set<String>? = nil) -> [String: ImageEvidence.FileEvidence] {
         var tops: [Int: Int] = [:]
-        for evidence in images.values {
+        for (id, evidence) in images where voters?.contains(id) ?? true {
             // Weak evidence (frames of a dark scene, a near tie) lands on the same episode by chance: it makes no hub,
             // and it must not tear down the clear evidence of another file.
             guard evidence.strength >= 0.5 else { continue }
@@ -155,7 +164,7 @@ public enum EpisodeAssigner {
             guard pointing.count >= 2 else { continue }
             let total = pointing.reduce(0) { $0 + $1.duration }
             let ids = Set(pointing.map(\.id))
-            if let whole = ordered.first(where: { !ids.contains($0.id) && $0.duration > 0 && abs(total - $0.duration) <= $0.duration * 0.05 }) {
+            if let whole = ordered.first(where: { !ids.contains($0.id) && $0.duration > 0 && abs(total - $0.duration) <= $0.duration * 0.08 }) {
                 for file in pointing { splitParts[file.id] = (whole.id, episode.name ?? "") }
             } else if let listed = episode.runtime(near: total / 60), listed > 0, abs(total / 60 - Double(listed)) <= Double(listed) * 0.05 {
                 for file in pointing { splitParts[file.id] = ("", episode.name ?? "") }

@@ -1046,8 +1046,9 @@ final class ScanModel {
                 notes.insert("Several series fit \"\(group.query)\": check the series", at: 0)
             }
             episodeProposals[item.url] = EpisodeProposal(
-                groupKey: groupKey, episodeID: assignment?.episode?.id,
-                include: assignment?.episode != nil && confidence >= Classifier.askThreshold,
+                // A likely extra gets no episode name: the user picks one by hand if it is a real episode.
+                groupKey: groupKey, episodeID: assignment?.likelyExtra == true ? nil : assignment?.episode?.id,
+                include: assignment?.likelyExtra != true && assignment?.episode != nil && confidence >= Classifier.askThreshold,
                 confidence: confidence, notes: notes, likelyExtra: assignment?.likelyExtra ?? false,
                 ranking: assignment?.ranking ?? [])
         }

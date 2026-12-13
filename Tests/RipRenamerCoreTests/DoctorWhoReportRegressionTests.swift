@@ -462,4 +462,20 @@ import Testing
         #expect(!EpisodeAssigner.clearlyOffLength(duration: 57 * 60, candidates: specials()))
         #expect(!EpisodeAssigner.clearlyOffLength(duration: 57 * 60, candidates: []))
     }
+
+    @Test func theThreeFilesOfASplitVersionAreNoHubAndKeepTheirEvidence() {
+        // Whole file plus both parts all point to E161: that is no "hub" episode, the evidence must stay on it.
+        let evidence = ImageEvidence.FileEvidence(similarity: [7: 1.0, 1: 0.11, 4: 0.08], strength: 0.9)
+        let files = [EpisodeFile(id: "t00", disc: 1, titleIndex: 0, duration: 88 * 60 + 7),
+                     EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 46 * 60 + 27),
+                     EpisodeFile(id: "t02", disc: 1, titleIndex: 2, duration: 44 * 60 + 35)]
+        let result = EpisodeAssigner.assign(files: files, season: 0, episodes: specials(),
+                                            images: ["t00": evidence, "t01": evidence, "t02": evidence])
+        #expect(result["t00"]?.episode?.id == 7)
+        // The chosen candidate has the highest evidence component in the ranking.
+        let rank = result["t00"]?.ranking ?? []
+        #expect(rank.first?.contains("S00E161") == true)
+        #expect(rank.first?.contains("evidence 1.00") == true)
+        #expect(result["t01"]?.splitOf == "t00")
+    }
 }
