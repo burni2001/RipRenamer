@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon.png" width="128" alt="RipRenamer icon"></p>
+
 # RipRenamer
 
 RipRenamer is a macOS app for people who rip their own DVDs and Blu-rays with MakeMKV and keep them in a Jellyfin library. It reads the rips, works out which movie or episode each file is, and renames and files them with scene-style names. Rips can be started from the app, too.
