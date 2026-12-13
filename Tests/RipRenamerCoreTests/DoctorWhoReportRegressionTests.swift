@@ -497,4 +497,25 @@ import Testing
         #expect(EpisodeAssigner.alternateVersions([a, b]).isEmpty)
         #expect(EpisodeAssigner.alternateVersions([a, c]).isEmpty)
     }
+
+    @Test func weakEvidenceAmongManySpecialsMakesNoGuess() {
+        // 60th D3 t04 (29 min): evidence of 24 % strength spread over several specials is no evidence.
+        let weak = ImageEvidence.FileEvidence(similarity: [4: 0.5, 8: 1.0, 9: 0.91], strength: 0.24)
+        let list = specials() + (0..<6).map { EpisodeInfo(id: 200 + $0, season: 0, number: 300 + $0, name: "X\($0)", runtime: 30) }
+        let file = EpisodeFile(id: "t04", disc: 3, titleIndex: 4, duration: 29 * 60 + 10, audioTrackCount: 1)
+        let result = EpisodeAssigner.assign(files: [file], season: 0, episodes: list, images: ["t04": weak])
+        #expect(result["t04"]?.episode == nil)
+    }
+
+    @Test func theRicherFileOfAnAlternatePairKeepsItsBestRankedEpisode() {
+        // 60th D1: both files point to E154 (0.53) and E162 (0.47); with t01 out of the way, t02 takes its top-ranked E162.
+        let evidence = ImageEvidence.FileEvidence(similarity: [6: 0.52, 8: 0.47], strength: 1.0)
+        let files = [EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 57 * 60 + 5, audioTrackCount: 1),
+                     EpisodeFile(id: "t02", disc: 1, titleIndex: 2, duration: 57 * 60 + 24, audioTrackCount: 6)]
+        let result = EpisodeAssigner.assign(files: files, season: 0, episodes: specials(),
+                                            images: ["t01": evidence, "t02": evidence])
+        #expect(result["t01"]?.alternateOf == "t02")
+        #expect(result["t02"]?.episode != nil)
+        #expect(result["t02"]?.ranking.first?.contains("<- chosen") == true)
+    }
 }

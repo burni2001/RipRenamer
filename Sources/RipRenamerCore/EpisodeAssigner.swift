@@ -494,7 +494,7 @@ public enum EpisodeAssigner {
             }
             // Among many specials nothing singles this file out: no guess instead of a random special.
             let fittingCount = candidates.indices.filter { parts[fileIndex][$0].runtime >= 1 }.count
-            if specialsDisc, candidates.count >= 6, !likelyExtra, (part.image ?? 0) < 0.35, fittingCount >= 3,
+            if specialsDisc, candidates.count >= 6, !likelyExtra, (part.image ?? 0) < 0.35 || (own?.strength ?? 0) < 0.5, fittingCount >= 3,
                !userEpisodes.contains(file.id) {
                 result[file.id] = EpisodeAssignment(
                     episode: nil, confidence: 0,
