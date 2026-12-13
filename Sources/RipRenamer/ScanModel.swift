@@ -361,6 +361,37 @@ final class ScanModel {
         }
     }
 
+    /// Not while files are scanned, matched or moved, and never for the files of a library sample.
+    var canTrash: Bool { !isScanning && !isMatching && !isApplying && benchmark == nil }
+
+    /// Moves the files to the Trash (not deleted for good) and drops them from the list.
+    func moveToTrash(_ urls: Set<URL>) {
+        guard canTrash else { return }
+        var trashed = Set<URL>()
+        var failed: [String] = []
+        for url in urls.sorted(by: { $0.path < $1.path }) {
+            do {
+                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                trashed.insert(url)
+            } catch {
+                failed.append(url.lastPathComponent)
+            }
+        }
+        items.removeAll { trashed.contains($0.url) }
+        for url in trashed {
+            kindOverrides[url] = nil
+            proposals[url] = nil
+            episodeProposals[url] = nil
+            bestFrames[url] = nil
+            placementCache[url] = nil
+        }
+        if !failed.isEmpty {
+            errorMessage = "Could not move to Trash: \(failed.joined(separator: ", "))"
+        } else if !trashed.isEmpty {
+            infoMessage = trashed.count == 1 ? "Moved 1 file to the Trash." : "Moved \(trashed.count) files to the Trash."
+        }
+    }
+
     var movieItems: [ScanItem] { items.filter { kind(of: $0) == .movie } }
     var episodeItems: [ScanItem] { items.filter { kind(of: $0) == .episode } }
     var hasMatchableItems: Bool { !movieItems.isEmpty || !episodeItems.isEmpty }

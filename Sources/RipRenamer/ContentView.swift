@@ -5,7 +5,7 @@ import RipRenamerCore
 struct ContentView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(ScanModel.self) private var model
-    @State private var selection: ScanItem.ID?
+    @State private var selection = Set<ScanItem.ID>()
     @State private var showInspector = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Column order, visibility and widths as JSON, readable with `defaults read`.
@@ -26,7 +26,7 @@ struct ContentView: View {
             table
                 .overlay(alignment: .trailing) {
                 if showInspector {
-                    DetailView(item: model.items.first { $0.id == selection })
+                    DetailView(item: selection.count == 1 ? model.items.first { selection.contains($0.id) } : nil)
                         .scrollContentBackground(.hidden)
                         .containerShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .frame(width: 340)
@@ -202,9 +202,19 @@ struct ContentView: View {
             Button("Copy Report of Selected Files") { model.copyReport(of: urls, settings: settings) }
             Divider()
             Button("Automatic Type") { model.setKind(nil, for: urls) }
+            Divider()
+            Button("Move to Trash") { trash(urls) }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(!model.canTrash)
         } primaryAction: { urls in
             // Double-click: play, like the menu item.
             for url in urls { NSWorkspace.shared.open(url) }
+        }
+        // Backspace or Command-Backspace moves the selected files to the Trash, like in Finder.
+        .onKeyPress(.delete) {
+            guard !selection.isEmpty, model.canTrash else { return .ignored }
+            trash(selection)
+            return .handled
         }
         .overlay {
             if model.items.isEmpty && !model.isScanning {
@@ -215,6 +225,11 @@ struct ContentView: View {
                 )
             }
         }
+    }
+
+    private func trash(_ urls: Set<URL>) {
+        model.moveToTrash(urls)
+        selection.subtract(urls)
     }
 
     /// Files were loaded and not matched yet: Match is the next step, so it is the one highlighted.
