@@ -53,12 +53,28 @@ private func title(_ id: String, minutes: Double, label: DiscLabel, layout: Stri
         #expect(result["t00"]?.needsReview == true)
     }
 
+    @Test func sameLengthEpisodesWithDifferentSizesAreNotDuplicates() {
+        func sized(_ id: String, _ size: Int64) -> DiscTitle {
+            DiscTitle(id: id, duration: 43 * 60, label: series, trackLayout: "a", fileSize: size)
+        }
+        let different = Classifier.classify(disc: [sized("t00", 7_139_968_176), sized("t01", 6_600_000_000)])
+        #expect(different["t01"]?.kind != .duplicate)
+        let copy = Classifier.classify(disc: [sized("t00", 7_139_968_176), sized("t01", 7_139_968_176)])
+        // Only a guess: classified like the other title, flagged for review.
+        #expect(copy["t01"]?.kind == .episode)
+        #expect(copy["t01"]?.needsReview == true)
+        #expect(copy["t01"]?.reasons.contains { $0.hasPrefix("Possible duplicate") } == true)
+        #expect(different["t01"]?.reasons.contains { $0.hasPrefix("Possible duplicate") } != true)
+    }
+
     @Test func duplicateTitle() {
         let result = Classifier.classify(disc: [
             title("t00", minutes: 136, label: movie),
             title("t01", minutes: 136, label: movie)
         ])
-        #expect(result["t01"]?.kind == .duplicate)
+        #expect(result["t01"]?.kind == .movie)
+        #expect(result["t01"]?.needsReview == true)
+        #expect(result["t01"]?.reasons.contains { $0.hasPrefix("Possible duplicate") } == true)
         #expect(result["t00"]?.kind == .movie)
     }
 

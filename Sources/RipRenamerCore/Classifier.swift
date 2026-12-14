@@ -31,12 +31,22 @@ public struct DiscTitle: Sendable, Equatable {
     public var label: DiscLabel
     /// Short fingerprint of the track layout, used to spot duplicates.
     public var trackLayout: String
+    /// File size in bytes. Episodes of one show often share length and layout; real copies share the size too.
+    public var fileSize: Int64?
 
-    public init(id: String, duration: TimeInterval, label: DiscLabel, trackLayout: String = "") {
+    public init(id: String, duration: TimeInterval, label: DiscLabel, trackLayout: String = "",
+                fileSize: Int64? = nil) {
         self.id = id
         self.duration = duration
         self.label = label
         self.trackLayout = trackLayout
+        self.fileSize = fileSize
+    }
+
+    /// False when both sizes are known and differ by more than 1 %: then the titles hold different video.
+    func similarSize(to other: DiscTitle) -> Bool {
+        guard let a = fileSize, let b = other.fileSize, max(a, b) > 0 else { return true }
+        return Double(abs(a - b)) / Double(max(a, b)) <= 0.01
     }
 }
 
@@ -55,16 +65,17 @@ public enum Classifier {
         let minutes: [String: Double] = Dictionary(uniqueKeysWithValues: titles.map { ($0.id, $0.duration / 60) })
         let seriesLabel = titles.contains { $0.label.looksLikeSeries }
 
-        // Duplicates: same length (within 1 s) and same track layout as an earlier title.
+        // Duplicates: same length (within 1 s), same track layout and about the same size as an earlier title.
+        // A guess only: such a title is classified like any other and flagged for review.
         var duplicates = Set<String>()
+        var duplicateOf: [String: String] = [:]
         let sorted = titles.sorted { ($0.label.titleIndex ?? 0, $0.id) < ($1.label.titleIndex ?? 0, $1.id) }
         for (index, title) in sorted.enumerated() {
             for earlier in sorted[..<index] where !duplicates.contains(earlier.id) {
-                if abs(earlier.duration - title.duration) <= 1, earlier.trackLayout == title.trackLayout {
+                if abs(earlier.duration - title.duration) <= 1, earlier.trackLayout == title.trackLayout,
+                   earlier.similarSize(to: title) {
                     duplicates.insert(title.id)
-                    result[title.id] = Classification(
-                        kind: .duplicate, confidence: 0.9,
-                        reasons: ["Same length and tracks as \(earlier.id)"])
+                    duplicateOf[title.id] = earlier.id
                     break
                 }
             }
@@ -76,7 +87,7 @@ public enum Classifier {
 
         let episodeTotal = episodeSized.reduce(0) { $0 + $1.duration }
 
-        for title in unique {
+        for title in titles {
             let length = minutes[title.id]!
             let lengthText = formatMinutes(length)
 
@@ -128,6 +139,12 @@ public enum Classifier {
                     reasons: ["\(lengthText) fits a movie",
                               "\(longTitles.count) long titles on this disc: cuts or versions?"])
             }
+        }
+        for (id, earlier) in duplicateOf {
+            guard var classification = result[id] else { continue }
+            classification.confidence = min(classification.confidence, 0.5)
+            classification.reasons.append("Possible duplicate: same length and tracks as \(earlier)")
+            result[id] = classification
         }
         return result
     }

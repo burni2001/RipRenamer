@@ -131,7 +131,8 @@ public enum Scanner {
             let titles = indices.map { index -> DiscTitle in
                 let item = items[index]
                 return DiscTitle(id: item.url.lastPathComponent, duration: item.info!.duration,
-                                 label: item.label, trackLayout: item.trackLayout)
+                                 label: item.label, trackLayout: item.trackLayout,
+                                 fileSize: item.info!.fileSize)
             }
             let result = Classifier.classify(disc: titles)
             for index in indices {
