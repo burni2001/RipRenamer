@@ -47,6 +47,14 @@ notify() {
   osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1
 }
 
+# Disc names that say nothing about the content
+is_generic_label() {
+  case "$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')" in
+    ""|TITLE|DISC|DISK|DVD|DVD_VIDEO|DVDVIDEO|DVD_VOLUME|BDMV|BLURAY|BLU-RAY|BD|VIDEO_TS|UNTITLED*|NO_LABEL) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # Gibt für das erste Laufwerk mit eingelegter Disc aus: index|label|device
 find_disc() {
   "$MAKEMKVCON" -r --cache=1 info disc:9999 2>/dev/null |
@@ -178,8 +186,16 @@ while true; do
   fi
 
   mins=$(( ($(date +%s) - start) / 60 ))
-  # Fertige Dateien nach $OUTDIR verschieben; nichts überschreiben
-  count=0
+  # Fertige Dateien nach $OUTDIR verschieben; nichts überschreiben.
+  # 1) Namen bestimmen: generische Namen (title_tNN.mkv) bekommen den Disc-Namen.
+  # 2) Kollisionen: die ganze Disc bekommt " #2", " #3" ... (erste freie Nummer).
+  disc_base=""
+  if ! is_generic_label "$label"; then
+    disc_base="$label"
+  fi
+  disc_base="$(printf '%s' "$disc_base" | tr '/:' '--')"
+
+  stems=(); tails=(); srcs=()
   for f in "$target"/*.mkv; do
     [ -f "$f" ] || continue
     name="$(basename "$f")"
@@ -187,11 +203,39 @@ while true; do
       name="${name%.mkv}_UNVOLLSTAENDIG.mkv"
       log "    Unvollständig: $name"
     fi
-    dest="$OUTDIR/$name"
-    if [ -e "$dest" ]; then
-      dest="$OUTDIR/${name%.mkv}_$(date '+%Y%m%d-%H%M%S').mkv"
+    if [[ "$name" =~ ^(.*)(_t[0-9]+.*\.mkv)$ ]]; then
+      stem="${BASH_REMATCH[1]}"; tail="${BASH_REMATCH[2]}"
+    else
+      stem="${name%.mkv}"; tail=".mkv"
     fi
-    mv "$f" "$dest" && count=$((count + 1)) && log "    → $(basename "$dest")"
+    if [ "$stem" = "title" ] && [ -n "$disc_base" ]; then
+      stem="$disc_base"
+    fi
+    srcs+=("$f"); stems+=("$stem"); tails+=("$tail")
+  done
+
+  copy=1
+  while :; do
+    clash=0
+    i=0
+    while [ "$i" -lt "${#srcs[@]}" ]; do
+      cand="${stems[$i]}"
+      [ "$copy" -gt 1 ] && cand="$cand #$copy"
+      [ -e "$OUTDIR/$cand${tails[$i]}" ] && clash=1
+      i=$((i + 1))
+    done
+    [ "$clash" -eq 0 ] && break
+    copy=$((copy + 1))
+  done
+
+  count=0
+  i=0
+  while [ "$i" -lt "${#srcs[@]}" ]; do
+    cand="${stems[$i]}"
+    [ "$copy" -gt 1 ] && cand="$cand #$copy"
+    dest="$OUTDIR/$cand${tails[$i]}"
+    mv "${srcs[$i]}" "$dest" && count=$((count + 1)) && log "    → $(basename "$dest")"
+    i=$((i + 1))
   done
   rm -rf "$target"
 

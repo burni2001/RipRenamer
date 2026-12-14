@@ -19,6 +19,21 @@ import Testing
         #expect(DiscLabelParser.parse("Alien NTSC").title == "Alien")
     }
 
+    @Test func ripCopyNumberIsSplitOffAndKept() {
+        let generic = DiscLabelParser.parse("title #2_t03.mkv")
+        #expect(generic == DiscLabel(title: "title", titleIndex: 3, ripCopy: 2))
+        let named = DiscLabelParser.parse("SG1_S8_D1 #2_t00")
+        #expect(named == DiscLabel(title: "Sg1", season: 8, disc: 1, titleIndex: 0, ripCopy: 2))
+        #expect(DiscLabelParser.parse("title_t03.mkv").ripCopy == nil)
+    }
+
+    @Test func mediaFormatWordsAreDroppedFromTheTitle() {
+        let label = DiscLabelParser.parse("Stargate_SG1_BR_S8D1_t00.mkv")
+        #expect(label == DiscLabel(title: "Stargate SG1", season: 8, disc: 1, titleIndex: 0))
+        #expect(DiscLabelParser.parse("Show UHD S2 D3").title == "Show")
+        #expect(DiscLabelParser.parse("Show Blu-ray S2 D3").title == "Show")
+    }
+
     @Test func movieLabel() {
         let label = DiscLabelParser.parse("THE_MATRIX")
         #expect(label == DiscLabel(title: "The Matrix"))
@@ -59,5 +74,12 @@ import Testing
         #expect(label.title == "Futurama")
         #expect(label.season == 3)
         #expect(label.disc == 1)
+    }
+}
+
+@Suite struct SeriesNameVariantTests {
+    @Test func lettersAndDigitsMatchWithAndWithoutHyphen() {
+        #expect(MovieMatcher.similarity("Stargate SG1", "Stargate SG-1") == 1)
+        #expect(SeriesNameSearch.queries(for: "Stargate SG1").contains("Stargate SG-1"))
     }
 }

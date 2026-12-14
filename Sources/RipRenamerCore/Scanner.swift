@@ -33,7 +33,8 @@ public struct ScanItem: Sendable, Identifiable, Equatable {
         [url.deletingLastPathComponent().path,
          label.title.lowercased(),
          label.season.map(String.init) ?? "",
-         label.disc.map(String.init) ?? ""].joined(separator: "#")
+         label.disc.map(String.init) ?? "",
+         label.ripCopy.map(String.init) ?? ""].joined(separator: "#")
     }
 }
 
@@ -116,6 +117,7 @@ public enum Scanner {
         if let title = info.containerTitle {
             label = DiscLabelParser.parse(title)
             label.titleIndex = fromFile.titleIndex
+            label.ripCopy = fromFile.ripCopy
             if label.title.isEmpty { label.title = fromFile.title }
             label.season = label.season ?? fromFile.season
             label.disc = label.disc ?? fromFile.disc

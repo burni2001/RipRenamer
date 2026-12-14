@@ -9,13 +9,17 @@ public struct DiscLabel: Sendable, Equatable {
     public var disc: Int?
     /// MakeMKV's title number from the "_t00" file suffix.
     public var titleIndex: Int?
+    /// Copy number from a " #2" before the "_t00" suffix: autorip.sh numbers discs whose names collide.
+    public var ripCopy: Int?
 
-    public init(title: String, year: Int? = nil, season: Int? = nil, disc: Int? = nil, titleIndex: Int? = nil) {
+    public init(title: String, year: Int? = nil, season: Int? = nil, disc: Int? = nil, titleIndex: Int? = nil,
+                ripCopy: Int? = nil) {
         self.title = title
         self.year = year
         self.season = season
         self.disc = disc
         self.titleIndex = titleIndex
+        self.ripCopy = ripCopy
     }
 
     public var looksLikeSeries: Bool { season != nil }
@@ -30,6 +34,11 @@ public enum DiscLabelParser {
         var titleIndex: Int?
         if let match = firstMatch(#"_t(\d{1,3})$"#, in: text) {
             titleIndex = Int(match.groups[0])
+            text = String(text[..<match.range.lowerBound])
+        }
+        var ripCopy: Int?
+        if let match = firstMatch(#" #(\d{1,3})$"#, in: text) {
+            ripCopy = Int(match.groups[0])
             text = String(text[..<match.range.lowerBound])
         }
 
@@ -80,6 +89,10 @@ public enum DiscLabelParser {
             text.replaceSubrange(match.range, with: " ")
         }
 
+        // Media format words ("BR", "UHD", "Blu-ray") are not part of the title.
+        text = text.replacingOccurrences(of: #"\b(?:BR|BD|UHD|DVD|4K)\b|(?i:\bblu[ -]?ray\b)"#,
+                                         with: " ", options: .regularExpression)
+
         // Box set words are not part of the title.
         text = text.replacingOccurrences(of: #"(?i)\b(?:the\s+)?complete\b(?:\s+(?:series|season|collection)\b)?|\bbox\s*set\b|\b(?:komplett|gesamt)\s*(?:box|serie|edition)\b|\b(?:die\s+)?komplett(?:e[nrms]?)?\b"#,
                                          with: " ", options: .regularExpression)
@@ -91,7 +104,8 @@ public enum DiscLabelParser {
             title = title.lowercased().capitalized
         }
 
-        return DiscLabel(title: title, year: year, season: season, disc: disc, titleIndex: titleIndex)
+        return DiscLabel(title: title, year: year, season: season, disc: disc, titleIndex: titleIndex,
+                         ripCopy: ripCopy)
     }
 
     // MARK: - Helpers

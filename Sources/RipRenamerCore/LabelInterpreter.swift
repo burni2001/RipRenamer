@@ -27,6 +27,8 @@ public enum SeriesNameSearch {
             result.append(t)
         }
         add(cleaned)
+        // "Stargate SG1" is "Stargate SG-1" on TheTVDB: also try letters+digits words with a hyphen.
+        add(cleaned.replacingOccurrences(of: #"\b([A-Za-z]{2,4})(\d{1,2})\b"#, with: "$1-$2", options: .regularExpression))
         let parts = cleaned.components(separatedBy: CharacterSet(charactersIn: ":–—"))
             .flatMap { $0.components(separatedBy: " - ") }
         // Cumulative prefixes, longest first.

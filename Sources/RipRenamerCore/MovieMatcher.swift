@@ -111,10 +111,28 @@ public enum MovieMatcher {
         return 2 * Double(common) / Double(left.count + right.count)
     }
 
+    /// "sg1" and "sg-1" compare equal: letter/digit boundaries separate words.
+    static func splitLettersAndDigits(_ word: Substring) -> [String] {
+        var parts: [String] = []
+        var current = ""
+        var lastWasDigit: Bool?
+        for character in word {
+            let isDigit = character.isNumber
+            if let last = lastWasDigit, last != isDigit, !current.isEmpty {
+                parts.append(current)
+                current = ""
+            }
+            current.append(character)
+            lastWasDigit = isDigit
+        }
+        if !current.isEmpty { parts.append(current) }
+        return parts
+    }
+
     static func words(_ text: String) -> [String] {
         SceneNameBuilder.sceneTitle(text).lowercased()
             .split(whereSeparator: { $0 == "." || $0 == "-" })
-            .map(String.init)
+            .flatMap(splitLettersAndDigits)
             .filter { !["the", "a", "an", "der", "die", "das"].contains($0) }
     }
 }
