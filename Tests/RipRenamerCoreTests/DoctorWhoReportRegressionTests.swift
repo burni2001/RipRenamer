@@ -558,4 +558,16 @@ import Testing
         // Not parts of t00 (it is another episode); they only add up to the episode's listed length.
         #expect(result["t01"]?.splitOf != "t00")
     }
+
+    @Test func sixSimilarEpisodesWithDifferentTrackCountsAreNoDuplicates() {
+        // Stargate SG-1 S8 disc: every file points to its own episode; track counts differ (commentary).
+        let list = (1...6).map { EpisodeInfo(id: 400 + $0, season: 8, number: $0, name: "E\($0)", runtime: 43) }
+        let tracks = [6, 2, 2, 6, 2, 2]
+        let files = (0..<6).map { EpisodeFile(id: "t0\($0)", disc: 1, titleIndex: $0, duration: Double(43 * 60 + $0 * 7), audioTrackCount: tracks[$0]) }
+        var images: [String: ImageEvidence.FileEvidence] = [:]
+        for k in 0..<6 { images["t0\(k)"] = ImageEvidence.FileEvidence(similarity: [401 + k: 1.0], strength: 0.9) }
+        let result = EpisodeAssigner.assign(files: files, season: 8, episodes: list, images: images)
+        #expect(result.values.allSatisfy { $0.alternateOf == nil && $0.splitOf == nil })
+        #expect(result["t03"]?.episode?.number == 4)
+    }
 }
