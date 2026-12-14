@@ -484,7 +484,7 @@ import Testing
         let files = [EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 57 * 60 + 5, audioTrackCount: 1),
                      EpisodeFile(id: "t02", disc: 1, titleIndex: 2, duration: 57 * 60 + 24, audioTrackCount: 6)]
         let sure = ImageEvidence.FileEvidence(similarity: [8: 1.0], strength: 0.9)
-        let result = EpisodeAssigner.assign(files: files, season: 0, episodes: specials(), images: ["t02": sure])
+        let result = EpisodeAssigner.assign(files: files, season: 0, episodes: specials(), images: ["t01": sure, "t02": sure])
         #expect(result["t01"]?.alternateOf == "t02")
         #expect(result["t01"]?.episode == nil)
         #expect(result["t02"]?.episode?.id == 8)
@@ -494,8 +494,8 @@ import Testing
         let a = EpisodeFile(id: "a", disc: 1, titleIndex: 0, duration: 3000, audioTrackCount: 2)
         let b = EpisodeFile(id: "b", disc: 1, titleIndex: 1, duration: 3010, audioTrackCount: 2)
         let c = EpisodeFile(id: "c", disc: 2, titleIndex: 0, duration: 3005, audioTrackCount: 6)
-        #expect(EpisodeAssigner.alternateVersions([a, b]).isEmpty)
-        #expect(EpisodeAssigner.alternateVersions([a, c]).isEmpty)
+        #expect(EpisodeAssigner.alternateVersions([a, b], images: [:]).isEmpty)
+        #expect(EpisodeAssigner.alternateVersions([a, c], images: [:]).isEmpty)
     }
 
     @Test func weakEvidenceAmongManySpecialsMakesNoGuess() {
@@ -530,5 +530,32 @@ import Testing
         #expect(result["t03"]?.notes.count == 1)
         #expect(result["t03"]?.notes.first?.contains("The Power of the Doctor") == true)
         #expect(result["t03"]?.ranking.isEmpty == true)
+    }
+
+    @Test func aSeasonDiscWithOneCommentaryEpisodeHasNoDuplicates() {
+        // Stargate SG-1 S8: four episodes of about 43 min on one disc, one with commentary tracks. No evidence ties
+        // any two files to one episode, so none is an alternate version.
+        let list = (1...4).map { EpisodeInfo(id: 300 + $0, season: 8, number: $0, name: "E\($0)", runtime: 43) }
+        let files = [EpisodeFile(id: "t00", disc: 1, titleIndex: 0, duration: 43 * 60 + 5, audioTrackCount: 2),
+                     EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 43 * 60 + 20, audioTrackCount: 6),
+                     EpisodeFile(id: "t02", disc: 1, titleIndex: 2, duration: 42 * 60 + 50, audioTrackCount: 2),
+                     EpisodeFile(id: "t03", disc: 1, titleIndex: 3, duration: 43 * 60 + 10, audioTrackCount: 2)]
+        let weak = ImageEvidence.FileEvidence(similarity: [301: 0.4, 302: 0.3], strength: 0.2)
+        for images in [[String: ImageEvidence.FileEvidence](), ["t00": weak, "t01": weak, "t02": weak, "t03": weak]] {
+            let result = EpisodeAssigner.assign(files: files, season: 8, episodes: list, images: images)
+            #expect(result.values.allSatisfy { $0.alternateOf == nil && $0.splitOf == nil })
+        }
+    }
+
+    @Test func partsOnlySplitIfTheWholePointsToTheSameEpisode() {
+        let a = ImageEvidence.FileEvidence(similarity: [7: 1.0], strength: 0.9)
+        let other = ImageEvidence.FileEvidence(similarity: [8: 1.0], strength: 0.9)
+        let files = [EpisodeFile(id: "t00", disc: 1, titleIndex: 0, duration: 88 * 60),
+                     EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 46 * 60),
+                     EpisodeFile(id: "t02", disc: 1, titleIndex: 2, duration: 44 * 60)]
+        let result = EpisodeAssigner.assign(files: files, season: 0, episodes: specials(),
+                                            images: ["t00": other, "t01": a, "t02": a])
+        // Not parts of t00 (it is another episode); they only add up to the episode's listed length.
+        #expect(result["t01"]?.splitOf != "t00")
     }
 }

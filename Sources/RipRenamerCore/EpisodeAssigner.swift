@@ -62,7 +62,7 @@ public enum EpisodeAssigner {
                               userEpisodes: Set<String> = []) -> [String: EpisodeAssignment] {
         // Two files of one disc of (nearly) the same length where one has far fewer audio tracks: the poorer one is an
         // alternate version of the same episode (original cut, audio description) and takes no episode.
-        let alternates = alternateVersions(files)
+        let alternates = alternateVersions(files, images: rawImages)
         if !alternates.isEmpty {
             var result = assign(files: files.filter { alternates[$0.id] == nil }, season: season, episodes: episodes,
                                 images: rawImages.filter { alternates[$0.key] == nil }, outliers: outliers.filter { alternates[$0.key] == nil },
@@ -104,12 +104,22 @@ public enum EpisodeAssigner {
                           userEpisodes: userEpisodes)
     }
 
-    /// File ID → the ID of the richer file it duplicates: same disc, lengths within 2 %, at most half the audio tracks.
-    static func alternateVersions(_ files: [EpisodeFile]) -> [String: String] {
+    /// The episode credits or frames clearly point to (strength 50 % or more), if any.
+    static func topEpisode(_ images: [String: ImageEvidence.FileEvidence], _ id: String) -> Int? {
+        guard let evidence = images[id], evidence.strength >= 0.5 else { return nil }
+        return evidence.similarity.max(by: { $0.value < $1.value })?.key
+    }
+
+    /// File ID → the ID of the richer file it duplicates: same disc, lengths within 2 %, at most half the audio tracks,
+    /// and credits or frames of both point to the same episode. Without that evidence it is not told apart from
+    /// two different episodes of similar length (a season with one episode that carries commentary tracks).
+    static func alternateVersions(_ files: [EpisodeFile], images: [String: ImageEvidence.FileEvidence]) -> [String: String] {
         var result: [String: String] = [:]
         for file in files where file.audioTrackCount > 0 && file.duration > 0 {
+            guard let episode = topEpisode(images, file.id) else { continue }
             let richer = files.filter { other in
-                other.id != file.id && other.disc == file.disc && other.duration > 0
+                topEpisode(images, other.id) == episode
+                    && other.id != file.id && other.disc == file.disc && other.duration > 0
                     && abs(other.duration - file.duration) <= file.duration * 0.02
                     && other.audioTrackCount >= max(2, file.audioTrackCount * 2)
             }.max { $0.audioTrackCount < $1.audioTrackCount }
@@ -199,7 +209,8 @@ public enum EpisodeAssigner {
             guard pointing.count >= 2 else { continue }
             let total = pointing.reduce(0) { $0 + $1.duration }
             let ids = Set(pointing.map(\.id))
-            if let whole = ordered.first(where: { !ids.contains($0.id) && $0.duration > 0 && abs(total - $0.duration) <= $0.duration * 0.08 }) {
+            // The whole file must point to the same episode as its parts.
+            if let whole = ordered.first(where: { !ids.contains($0.id) && topEpisode(images, $0.id) == episode.id && $0.duration > 0 && abs(total - $0.duration) <= $0.duration * 0.08 }) {
                 for file in pointing { splitParts[file.id] = (whole.id, episode.name ?? "") }
             } else if let listed = episode.runtime(near: total / 60), listed > 0, abs(total / 60 - Double(listed)) <= Double(listed) * 0.05 {
                 for file in pointing { splitParts[file.id] = ("", episode.name ?? "") }

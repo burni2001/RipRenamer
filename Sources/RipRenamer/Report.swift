@@ -15,6 +15,10 @@ extension ScanModel {
         case .unknown:
             return true
         case .extra, .duplicate, .playAll:
+            if kindOverrides[item.url] == nil, kind == .duplicate,
+               item.classification?.reasons.contains(where: { $0.hasPrefix("Duplicate (alternate") || $0.hasPrefix("Duplicate (split") }) == true {
+                return true // the app set it from evidence: a wrong guess must be visible
+            }
             return kindOverrides[item.url] == nil && (item.classification?.needsReview ?? false)
         case .movie, .episode:
             if (item.classification?.needsReview ?? false) && kindOverrides[item.url] == nil { return true }
