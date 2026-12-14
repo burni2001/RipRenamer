@@ -406,7 +406,9 @@ import Testing
         // 46:27 + 44:35 = 91:02, within 5 % of the 88:07 file: the two are the parts of a split version.
         #expect(result["t01"]?.splitOf == "t00")
         #expect(result["t02"]?.splitOf == "t00")
-        #expect(result["t01"]?.episode == nil)
+        // Only flagged as possible duplicates: low confidence, not pre-selected, the whole file keeps the episode.
+        #expect((result["t01"]?.confidence ?? 1) <= 0.5)
+        #expect(result["t01"]?.notes.first?.hasPrefix("Possible duplicate") == true)
     }
 
     @Test func partsThatDoNotAddUpAreMakingOfs() {
@@ -486,7 +488,10 @@ import Testing
         let sure = ImageEvidence.FileEvidence(similarity: [8: 1.0], strength: 0.9)
         let result = EpisodeAssigner.assign(files: files, season: 0, episodes: specials(), images: ["t01": sure, "t02": sure])
         #expect(result["t01"]?.alternateOf == "t02")
-        #expect(result["t01"]?.episode == nil)
+        // The poorer file may share the episode of the richer one, flagged and capped.
+        #expect(result["t01"]?.episode?.id == 8)
+        #expect((result["t01"]?.confidence ?? 1) <= 0.5)
+        #expect(result["t01"]?.notes.first?.hasPrefix("Possible duplicate of t02") == true)
         #expect(result["t02"]?.episode?.id == 8)
     }
 

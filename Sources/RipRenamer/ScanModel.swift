@@ -1013,20 +1013,6 @@ final class ScanModel {
                                             userEpisodes: Set(members.filter { kindOverrides[$0.url] == .episode }.map { $0.url.path }))
         for item in members {
             let assignment = result[item.url.path]
-            if let whole = assignment?.alternateOf, kindOverrides[item.url] == nil,
-               let index = items.firstIndex(where: { $0.url == item.url }) {
-                items[index].classification = Classification(
-                    kind: .duplicate, confidence: 0.8,
-                    reasons: ["Duplicate (alternate version of \(URL(fileURLWithPath: whole).lastPathComponent)): same length, fewer audio tracks"])
-            }
-            if let whole = assignment?.splitOf, kindOverrides[item.url] == nil,
-               let index = items.firstIndex(where: { $0.url == item.url }) {
-                // The parts of a split version: a duplicate of the whole episode, no episode of its own.
-                let target = whole.isEmpty ? "the episode" : (URL(fileURLWithPath: whole).lastPathComponent)
-                items[index].classification = Classification(
-                    kind: .duplicate, confidence: 0.8,
-                    reasons: ["Duplicate (split version of \(target)): " + (assignment?.notes.first ?? "")])
-            }
             var confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)
             var notes = assignment?.notes ?? []
             // The episode may be right but its number depends on an order nobody confirmed: never rename on its own.

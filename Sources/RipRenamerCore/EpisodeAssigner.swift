@@ -67,10 +67,13 @@ public enum EpisodeAssigner {
             var result = assign(files: files.filter { alternates[$0.id] == nil }, season: season, episodes: episodes,
                                 images: rawImages.filter { alternates[$0.key] == nil }, outliers: outliers.filter { alternates[$0.key] == nil },
                                 userEpisodes: userEpisodes)
+            // Only a guess: the file is matched like the richer one (same episode allowed) and flagged for review.
             for (id, whole) in alternates where !userEpisodes.contains(id) {
+                let sister = result[whole]
                 result[id] = EpisodeAssignment(
-                    episode: nil, confidence: 0,
-                    notes: ["Alternate version of another file of this disc (same length, fewer audio tracks): check it by hand"],
+                    episode: sister?.episode, confidence: min(0.5, sister?.confidence ?? 0.5),
+                    notes: ["Possible duplicate of \(URL(fileURLWithPath: whole).lastPathComponent) (alternate version: same length, fewer audio tracks). "
+                            + "Check it; right-click → Duplicate if it is one."],
                     alternateOf: whole)
             }
             return result
@@ -198,7 +201,7 @@ public enum EpisodeAssigner {
 
         // Two or more files with credits or frames for the same episode that each are far too short for it, and
         // whose lengths add up to that episode (or to another file of the disc): the parts of a split version.
-        var splitParts: [String: (of: String, episode: String)] = [:]
+        var splitParts: [String: (of: String, episode: EpisodeInfo)] = [:]
         for episode in candidates {
             let pointing = ordered.filter { file in
                 guard let evidence = images[file.id], evidence.strength >= 0.5,
@@ -211,9 +214,9 @@ public enum EpisodeAssigner {
             let ids = Set(pointing.map(\.id))
             // The whole file must point to the same episode as its parts.
             if let whole = ordered.first(where: { !ids.contains($0.id) && topEpisode(images, $0.id) == episode.id && $0.duration > 0 && abs(total - $0.duration) <= $0.duration * 0.08 }) {
-                for file in pointing { splitParts[file.id] = (whole.id, episode.name ?? "") }
+                for file in pointing { splitParts[file.id] = (whole.id, episode) }
             } else if let listed = episode.runtime(near: total / 60), listed > 0, abs(total / 60 - Double(listed)) <= Double(listed) * 0.05 {
-                for file in pointing { splitParts[file.id] = ("", episode.name ?? "") }
+                for file in pointing { splitParts[file.id] = ("", episode) }
             }
         }
 
@@ -340,10 +343,12 @@ public enum EpisodeAssigner {
         let takenElsewhere = Set(assignment.compactMap { $0 })
         for (fileIndex, file) in ordered.enumerated() {
             if let part = splitParts[file.id] {
+                // Only a guess: the part keeps the episode it points to and is flagged for review.
                 result[file.id] = EpisodeAssignment(
-                    episode: nil, confidence: 0,
-                    notes: ["Part of a split version of \"\(part.episode)\": the parts add up to the length of "
-                            + (part.of.isEmpty ? "the episode" : "another file of this disc")],
+                    episode: part.episode, confidence: 0.3,
+                    notes: ["Possible duplicate (split part of \"\(part.episode.name ?? "")\"): the parts add up to the length of "
+                            + (part.of.isEmpty ? "the episode" : URL(fileURLWithPath: part.of).lastPathComponent)
+                            + ". Check it; right-click → Duplicate if it is one."],
                     splitOf: part.of)
                 continue
             }
