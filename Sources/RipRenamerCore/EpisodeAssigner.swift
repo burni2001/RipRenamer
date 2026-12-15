@@ -508,6 +508,14 @@ public enum EpisodeAssigner {
             // Ties count even when the rival is claimed by another file: the claim itself may be wrong.
             let rivalAny = scores[fileIndex].enumerated().filter { $0.offset != episodeIndex }.map(\.element).max() ?? 0
             var notes = ["Disc \(file.disc.map(String.init) ?? "?"), title \(file.titleIndex.map(String.init) ?? "?") → \(episode.code)"]
+            // The pick is the best fit for the whole disc, not for this file alone: say who holds a better-ranked episode.
+            if let best = scores[fileIndex].enumerated().max(by: { $0.element < $1.element }), best.offset != episodeIndex,
+               best.element > score {
+                let holder = assignment.enumerated().first { $0.element == best.offset }.map { ordered[$0.offset] }
+                notes.append("Ranks \(candidates[best.offset].code) higher, but "
+                             + (holder.map { "\($0.titleIndex.map { "title \($0)" } ?? $0.id) of this batch has it" }
+                                ?? "a later step moved this file away from it"))
+            }
             if score - runnerUp < 0.1 {
                 confidence = min(confidence, 0.6)
                 notes.append("Another episode fits almost as well")
