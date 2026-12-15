@@ -145,14 +145,41 @@ public enum EpisodeAssigner {
             return !lengthFarOff(minutes: duration / 60, episode: episode)
         }.keys)
         let images = removingHubs(rawImages, voters: voters)
-        let first = assignPass(files: files, season: season, episodes: episodes, images: images, offset: 0,
-                               userEpisodes: userEpisodes)
-        // Titles missing from the folder (moved away, ripped elsewhere) shift every disc position.
-        // Files that credits or frames pinned down show the shift; the others are then judged by it.
-        let offset = estimatedOffset(files: files, season: season, episodes: episodes, images: images, assigned: first)
-        guard offset != 0 else { return first }
-        return assignPass(files: files, season: season, episodes: episodes, images: images, offset: offset,
-                          userEpisodes: userEpisodes)
+        func run(_ files: [EpisodeFile]) -> [String: EpisodeAssignment] {
+            let first = assignPass(files: files, season: season, episodes: episodes, images: images, offset: 0,
+                                   userEpisodes: userEpisodes)
+            // Titles missing from the folder (moved away, ripped elsewhere) shift every disc position.
+            // Files that credits or frames pinned down show the shift; the others are then judged by it.
+            let offset = estimatedOffset(files: files, season: season, episodes: episodes, images: images, assigned: first)
+            guard offset != 0 else { return first }
+            return assignPass(files: files, season: season, episodes: episodes, images: images, offset: offset,
+                              userEpisodes: userEpisodes)
+        }
+        let all = run(files)
+        // A title far too short or long for every episode of the season (a featurette at the end of the disc) ends up
+        // as an extra, but only after it took part in the assignment: its disc position can hold the last episode.
+        // The rest is assigned again without it.
+        let seasonList = candidates(season: season, episodes: episodes, durations: files.map(\.duration))
+        let extras = season == 0 || seasonList.isEmpty ? [] : files.filter { file in
+            file.duration > 0 && !userEpisodes.contains(file.id)
+                && seasonList.allSatisfy { lengthFarOff(minutes: file.duration / 60, episode: $0) }
+                && !((images[file.id]?.strength ?? 0) >= 0.5 && (images[file.id]?.similarity.values.contains { $0 >= 0.75 } ?? false))
+        }
+        guard !extras.isEmpty, extras.count < files.count else { return all }
+        let extraIDs = Set(extras.map(\.id))
+        var result = run(files.filter { !extraIDs.contains($0.id) })
+        for file in extras {
+            if var kept = all[file.id], kept.likelyExtra {
+                kept.episode = nil
+                result[file.id] = kept
+            } else {
+                result[file.id] = EpisodeAssignment(
+                    episode: nil, confidence: 0,
+                    notes: ["Looks like an extra (\(Int((file.duration / 60).rounded())) min): far too short or long for any episode of season \(season)."],
+                    likelyExtra: true)
+            }
+        }
+        return result
     }
 
     /// A long file on a series disc that is up to 25 % longer than one listed episode (an extended or final cut): it
