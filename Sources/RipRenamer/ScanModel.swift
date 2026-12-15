@@ -707,11 +707,20 @@ final class ScanModel {
                     probes = await orderProbes(group: group, series: series, settings: settings)
                     if probes.count < 2 {
                         probes = []
-                        group.unsettledAlt = dvd
                         group.altEpisodes = []
-                        group.orderUnsettled = true
-                        group.orderNote = "Aired and DVD order differ for this series, but fewer than 2 named files of season "
-                            + "\(group.season) are in the library to learn from: using aired order. Choose the order in Settings if it is wrong."
+                        if group.season != 0, libraryNamedFiles(group: group, series: series, settings: settings).isEmpty {
+                            // Nothing in the library to learn from and these are disc rips: the DVD order is the likelier one.
+                            // Not remembered: the next scan decides again, and a library that appears later takes over.
+                            group.episodes = dvd
+                            group.order = .dvd
+                            group.orderNote = "Using DVD order: no library files of season \(group.season) to learn from, and these are disc rips. "
+                                + "Choose the order in Settings if it is wrong."
+                        } else {
+                            group.unsettledAlt = dvd
+                            group.orderUnsettled = true
+                            group.orderNote = "Aired and DVD order differ for this series, but fewer than 2 named files of season "
+                                + "\(group.season) are in the library to learn from: using aired order. Choose the order in Settings if it is wrong."
+                        }
                     }
                     }
                 }
@@ -1039,15 +1048,20 @@ final class ScanModel {
             let assignment = result[item.url.path]
             if isDoubleCandidate(item) {
                 // Only a double episode turns such a file into an episode; otherwise it stays untyped.
-                guard let second = assignment?.secondEpisode, let first = assignment?.episode,
-                      let index = items.firstIndex(where: { $0.url == item.url }) else { continue }
+                guard let first = assignment?.episode, let index = items.firstIndex(where: { $0.url == item.url }) else { continue }
+                if let second = assignment?.secondEpisode {
+                    items[index].classification = Classification(
+                        kind: .episode, confidence: 0.65,
+                        reasons: ["Double episode: \(first.code) and \(second.code) (\(Int(((item.info?.duration ?? 0) / 60).rounded())) min)"])
+                    episodeProposals[item.url] = EpisodeProposal(
+                        groupKey: groupKey, episodeID: first.id, include: false, confidence: 0.65,
+                        notes: assignment?.notes ?? [], secondEpisodeID: second.id)
+                    continue
+                }
+                // Its length fits one episode of the list (a pilot that is one episode in this order): a normal episode.
                 items[index].classification = Classification(
-                    kind: .episode, confidence: 0.65,
-                    reasons: ["Double episode: \(first.code) and \(second.code) (\(Int(((item.info?.duration ?? 0) / 60).rounded())) min)"])
-                episodeProposals[item.url] = EpisodeProposal(
-                    groupKey: groupKey, episodeID: first.id, include: false, confidence: 0.65,
-                    notes: assignment?.notes ?? [], secondEpisodeID: second.id)
-                continue
+                    kind: .episode, confidence: 0.75,
+                    reasons: ["\(Int(((item.info?.duration ?? 0) / 60).rounded())) min fits \(first.code)", "Long title on a series disc"])
             }
             var confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)
             var notes = assignment?.notes ?? []

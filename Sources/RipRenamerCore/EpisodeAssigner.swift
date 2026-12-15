@@ -68,6 +68,15 @@ public enum EpisodeAssigner {
                               images rawImages: [String: ImageEvidence.FileEvidence] = [:],
                               outliers: [String: String] = [:],
                               userEpisodes: Set<String> = []) -> [String: EpisodeAssignment] {
+        // A long title that fits one episode of this list (the pilot as a single DVD episode) is a normal file.
+        let files = files.map { file -> EpisodeFile in
+            var file = file
+            if file.doubleOnly, season != 0,
+               episodes.contains(where: { $0.season == season && runtimeScore(file: file, episode: $0) >= 1 }) {
+                file.doubleOnly = false
+            }
+            return file
+        }
         // A long file whose length fits no single episode but two consecutive ones: a double episode (a pilot in one
         // title). The two episodes are then taken; the other files are matched without them.
         let doubles = doubleEpisodes(files, season: season, episodes: episodes, images: rawImages, userEpisodes: userEpisodes)
@@ -246,7 +255,7 @@ public enum EpisodeAssigner {
                                 assigned: [String: EpisodeAssignment]) -> Int {
         guard season != 0 else { return 0 }
         let regular = episodes.filter { $0.season == season }.sorted { $0.number < $1.number }
-        let (expected, _) = expectedPositions(files: files)
+        let (expected, _) = expectedPositions(files: files, season: season, episodes: episodes)
         var samples: [Int] = []
         for file in files {
             guard let episode = assigned[file.id]?.episode, let index = regular.firstIndex(where: { $0.id == episode.id }),
@@ -278,7 +287,7 @@ public enum EpisodeAssigner {
             return result
         }
 
-        let (expected, guessed) = expectedPositions(files: files)
+        let (expected, guessed) = expectedPositions(files: files, season: season, episodes: episodes)
         let ordered = files.sorted { order($0) < order($1) }
 
         // Two or more files with credits or frames for the same episode that each are far too short for it, and
@@ -666,12 +675,16 @@ public enum EpisodeAssigner {
 
     /// Where each file would sit if discs held the episodes in order. Also returns files whose
     /// position is a guess because earlier discs are not in the folder.
-    static func expectedPositions(files: [EpisodeFile]) -> ([String: Int], Set<String>) {
+    static func expectedPositions(files: [EpisodeFile], season: Int = 0,
+                                  episodes: [EpisodeInfo] = []) -> ([String: Int], Set<String>) {
         // Titles with an unusual length (a special, a double episode) don't take a regular slot.
         let lengths = files.map(\.duration).sorted()
         let median = lengths.isEmpty ? 0 : lengths[lengths.count / 2]
+        // A title that fits an episode of the list (a 97 min pilot that is one episode in the DVD order) takes its slot.
+        let listed = season == 0 ? [] : episodes.filter { $0.season == season }
         func isOutlier(_ file: EpisodeFile) -> Bool {
-            median > 0 && files.count >= 3 && (file.duration > median * 1.4 || file.duration < median * 0.6)
+            guard median > 0, files.count >= 3, file.duration > median * 1.4 || file.duration < median * 0.6 else { return false }
+            return !listed.contains { runtimeScore(file: file, episode: $0) >= 1 }
         }
         let byDisc = Dictionary(grouping: files) { $0.disc ?? 1 }
         let discs = byDisc.keys.sorted()

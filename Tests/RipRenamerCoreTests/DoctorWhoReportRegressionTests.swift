@@ -617,4 +617,19 @@ import Testing
                                                   title: "Children of the Gods", quality: quality)
         #expect(name.contains("Stargate.SG-1.1997.S01E01E02.Children.of.the.Gods"))
     }
+
+    @Test func theLongPilotFitsOneEpisodeOfTheDVDOrder() {
+        // Stargate SG-1 S1 in DVD order: the pilot is one 97 min episode, then 44 min episodes. Disc 1 = E01..E05,
+        // disc 2 starts at E06, without a gap.
+        var dvd = [EpisodeInfo(id: 701, season: 1, number: 1, name: "Children of the Gods", runtime: 97)]
+        for n in 2...11 { dvd.append(EpisodeInfo(id: 700 + n, season: 1, number: n, name: "Ep " + String(n), runtime: 44)) }
+        var files = [EpisodeFile(id: "d1t00", disc: 1, titleIndex: 0, duration: 97 * 60 + 7, doubleOnly: true)]
+        for k in 1...4 { files.append(EpisodeFile(id: "d1t0" + String(k), disc: 1, titleIndex: k, duration: 44 * 60 + 14)) }
+        for k in 0...5 { files.append(EpisodeFile(id: "d2t0" + String(k), disc: 2, titleIndex: k, duration: 44 * 60 + 14)) }
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: dvd, images: [:])
+        #expect(result["d1t00"]?.episode?.number == 1)
+        #expect(result["d1t00"]?.secondEpisode == nil)
+        for k in 1...4 { #expect(result["d1t0" + String(k)]?.episode?.number == k + 1) }
+        for k in 0...5 { #expect(result["d2t0" + String(k)]?.episode?.number == k + 6) }
+    }
 }
