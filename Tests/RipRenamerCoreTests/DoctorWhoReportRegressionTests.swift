@@ -575,4 +575,46 @@ import Testing
         #expect(result.values.allSatisfy { $0.alternateOf == nil && $0.splitOf == nil })
         #expect(result["t03"]?.episode?.number == 4)
     }
+
+    // MARK: - Stargate SG-1 S1: the pilot as one long title
+
+    private func sg1() -> [EpisodeInfo] {
+        [EpisodeInfo(id: 501, season: 1, number: 1, name: "Children of the Gods (1)", runtime: 46),
+         EpisodeInfo(id: 502, season: 1, number: 2, name: "Children of the Gods (2)", runtime: 46),
+         EpisodeInfo(id: 503, season: 1, number: 3, name: "The Enemy Within", runtime: 44),
+         EpisodeInfo(id: 504, season: 1, number: 4, name: "Emancipation", runtime: 44),
+         EpisodeInfo(id: 505, season: 1, number: 5, name: "The Broca Divide", runtime: 44)]
+    }
+
+    @Test func aLongTitleThatFitsTwoPartEpisodesIsADoubleEpisode() {
+        let files = [EpisodeFile(id: "t00", disc: 1, titleIndex: 0, duration: 97 * 60 + 7, doubleOnly: true),
+                     EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 44 * 60 + 14),
+                     EpisodeFile(id: "t02", disc: 1, titleIndex: 2, duration: 44 * 60 + 14),
+                     EpisodeFile(id: "t03", disc: 1, titleIndex: 3, duration: 44 * 60 + 14)]
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: sg1(), images: [:])
+        #expect(result["t00"]?.episode?.number == 1)
+        #expect(result["t00"]?.secondEpisode?.number == 2)
+        #expect((result["t00"]?.confidence ?? 1) <= 0.7)
+        // The other files never get the two episodes of the double.
+        #expect(result.filter { $0.key != "t00" }.allSatisfy { ($0.value.episode?.number ?? 3) >= 3 })
+    }
+
+    @Test func aLongTitleWithoutAReasonStaysUntyped() {
+        let list = (1...5).map { EpisodeInfo(id: 600 + $0, season: 1, number: $0, name: "Ep \($0)", runtime: 46) }
+        let files = [EpisodeFile(id: "t00", disc: 1, titleIndex: 0, duration: 97 * 60, doubleOnly: true),
+                     EpisodeFile(id: "t01", disc: 1, titleIndex: 1, duration: 46 * 60)]
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: list, images: [:])
+        #expect(result["t00"]?.episode == nil)
+        #expect(result["t00"]?.secondEpisode == nil)
+        // A play-all (the sum of many episodes) is not a double either.
+        let playAll = EpisodeFile(id: "t09", disc: 1, titleIndex: 9, duration: 230 * 60, doubleOnly: true)
+        #expect(EpisodeAssigner.assign(files: [playAll], season: 1, episodes: sg1(), images: [:])["t09"]?.secondEpisode == nil)
+    }
+
+    @Test func aDoubleEpisodeGetsBothNumbersInItsName() throws {
+        let quality = Quality(try fixture("nightmare"))
+        let name = SceneNameBuilder().episodeName(series: "Stargate SG-1", year: 1997, season: 1, episode: 1, endEpisode: 2,
+                                                  title: "Children of the Gods", quality: quality)
+        #expect(name.contains("Stargate.SG-1.1997.S01E01E02.Children.of.the.Gods"))
+    }
 }

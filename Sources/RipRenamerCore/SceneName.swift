@@ -53,11 +53,13 @@ public struct SceneNameBuilder: Sendable {
     }
 
     /// "Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-boe"
-    public func episodeName(series: String, year: Int?, season: Int, episode: Int,
+    /// A double episode gets both numbers: "S01E01E02".
+    public func episodeName(series: String, year: Int?, season: Int, episode: Int, endEpisode: Int? = nil,
                             title: String?, quality: Quality) -> String {
         var parts = [SceneNameBuilder.sceneTitle(series)]
         if let year { parts.append(String(year)) }
-        parts.append(String(format: "S%02dE%02d", season, episode))
+        parts.append(String(format: "S%02dE%02d", season, episode)
+                     + (endEpisode.map { String(format: "E%02d", $0) } ?? ""))
         if options.episodeTitle, let title = title?.nilIfBlank { parts.append(SceneNameBuilder.sceneTitle(title)) }
         parts += qualityParts(quality)
         return SceneNameBuilder.join(parts) + suffix

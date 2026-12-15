@@ -8,8 +8,12 @@ public struct EpisodeFile: Sendable, Equatable {
     public var duration: TimeInterval
     /// How many audio tracks the file has (0: unknown).
     public var audioTrackCount: Int
+    /// The file is a long title nobody classed as an episode: it is only looked at as a double episode.
+    public var doubleOnly: Bool
 
-    public init(id: String, disc: Int?, titleIndex: Int?, duration: TimeInterval, audioTrackCount: Int = 0) {
+    public init(id: String, disc: Int?, titleIndex: Int?, duration: TimeInterval, audioTrackCount: Int = 0,
+                doubleOnly: Bool = false) {
+        self.doubleOnly = doubleOnly
         self.audioTrackCount = audioTrackCount
         self.id = id
         self.disc = disc
@@ -32,9 +36,13 @@ public struct EpisodeAssignment: Sendable, Equatable {
     public var splitOf: String?
     /// The file is an alternate version of this other file (same disc, same length, fewer audio tracks).
     public var alternateOf: String?
+    /// A double episode (a pilot shown as one long title): the episode after `episode`.
+    public var secondEpisode: EpisodeInfo?
 
     public init(episode: EpisodeInfo?, confidence: Double, notes: [String] = [], likelyExtra: Bool = false,
-                ranking: [String] = [], splitOf: String? = nil, alternateOf: String? = nil) {
+                ranking: [String] = [], splitOf: String? = nil, alternateOf: String? = nil,
+                secondEpisode: EpisodeInfo? = nil) {
+        self.secondEpisode = secondEpisode
         self.alternateOf = alternateOf
         self.splitOf = splitOf
         self.ranking = ranking
@@ -60,6 +68,29 @@ public enum EpisodeAssigner {
                               images rawImages: [String: ImageEvidence.FileEvidence] = [:],
                               outliers: [String: String] = [:],
                               userEpisodes: Set<String> = []) -> [String: EpisodeAssignment] {
+        // A long file whose length fits no single episode but two consecutive ones: a double episode (a pilot in one
+        // title). The two episodes are then taken; the other files are matched without them.
+        let doubles = doubleEpisodes(files, season: season, episodes: episodes, images: rawImages, userEpisodes: userEpisodes)
+        if !doubles.isEmpty || files.contains(where: \.doubleOnly) {
+            let taken = Set(doubles.values.flatMap { [$0.first.id, $0.second.id] })
+            let rest = files.filter { doubles[$0.id] == nil && !$0.doubleOnly }
+            var result = assign(files: rest, season: season, episodes: episodes.filter { !taken.contains($0.id) },
+                                images: rawImages.filter { key, _ in rest.contains { $0.id == key } },
+                                outliers: outliers.filter { key, _ in rest.contains { $0.id == key } }, userEpisodes: userEpisodes)
+            for file in files where file.doubleOnly && doubles[file.id] == nil {
+                result[file.id] = EpisodeAssignment(
+                    episode: nil, confidence: 0,
+                    notes: ["Long title on a series disc: special, double episode or play-all? Pick the type by hand."])
+            }
+            for (id, pair) in doubles {
+                result[id] = EpisodeAssignment(
+                    episode: pair.first, confidence: 0.65,
+                    notes: ["Double episode: its length fits \(pair.first.code) and \(pair.second.code) together"
+                            + pair.reason + ". Check it before renaming."],
+                    secondEpisode: pair.second)
+            }
+            return result
+        }
         // Two files of one disc of (nearly) the same length where one has far fewer audio tracks: the poorer one is an
         // alternate version of the same episode (original cut, audio description) and takes no episode.
         let alternates = alternateVersions(files, images: rawImages)
@@ -105,6 +136,57 @@ public enum EpisodeAssigner {
         guard offset != 0 else { return first }
         return assignPass(files: files, season: season, episodes: episodes, images: images, offset: offset,
                           userEpisodes: userEpisodes)
+    }
+
+    /// "Children of the Gods (1)" and "(2)": the shared title and the part numbers, when the two names are parts.
+    static func partTitle(_ a: EpisodeInfo, _ b: EpisodeInfo) -> String? {
+        func split(_ name: String?) -> (String, Int)? {
+            guard let name, let range = name.range(of: #"\s*\((\d+)\)\s*$"#, options: .regularExpression),
+                  let number = Int(name[range].filter(\.isNumber)) else { return nil }
+            return (String(name[..<range.lowerBound]), number)
+        }
+        guard let first = split(a.name), let second = split(b.name),
+              first.0 == second.0, second.1 == first.1 + 1 else { return nil }
+        return first.0
+    }
+
+    /// File ID → the pair of consecutive episodes a file is the double episode of. Only for files whose length fits
+    /// no single episode of the season but two consecutive ones (within 10 %), and only with a reason to pick the
+    /// pair: its titles are parts "(1)" and "(2)", or credits or frames point to one of the two.
+    static func doubleEpisodes(_ files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
+                               images: [String: ImageEvidence.FileEvidence],
+                               userEpisodes: Set<String>) -> [String: (first: EpisodeInfo, second: EpisodeInfo, reason: String)] {
+        let regular = episodes.filter { $0.season == season && season != 0 }.sorted { $0.number < $1.number }
+        guard regular.count >= 2 else { return [:] }
+        var result: [String: (first: EpisodeInfo, second: EpisodeInfo, reason: String)] = [:]
+        var used = Set<Int>()
+        for file in files.sorted(by: { ($0.titleIndex ?? 0) < ($1.titleIndex ?? 0) })
+        where file.duration > 0 && !userEpisodes.contains(file.id) {
+            let minutes = file.duration / 60
+            if regular.contains(where: { runtimeScore(file: file, episode: $0) >= 1 }) { continue }
+            var best: (pair: (EpisodeInfo, EpisodeInfo), score: Double, reason: String)?
+            for index in 0..<(regular.count - 1) {
+                let a = regular[index], b = regular[index + 1]
+                guard a.number + 1 == b.number, !used.contains(a.id), !used.contains(b.id),
+                      let ra = a.runtime(near: minutes), let rb = b.runtime(near: minutes), ra > 0, rb > 0 else { continue }
+                let total = Double(ra + rb)
+                guard abs(minutes - total) <= total * 0.10 else { continue }
+                var score = 0.0
+                var reason = ""
+                if partTitle(a, b) != nil { score += 2; reason = ", and their titles are parts (1) and (2)" }
+                if let top = topEpisode(images, file.id), top == a.id || top == b.id {
+                    score += 2
+                    reason += reason.isEmpty ? ", and credits or frames point to one of them" : ""
+                }
+                if score > 0, score > (best?.score ?? 0) { best = ((a, b), score, reason) }
+            }
+            if let best {
+                result[file.id] = (best.pair.0, best.pair.1, best.reason)
+                used.insert(best.pair.0.id)
+                used.insert(best.pair.1.id)
+            }
+        }
+        return result
     }
 
     /// The episode credits or frames clearly point to (strength 50 % or more), if any.

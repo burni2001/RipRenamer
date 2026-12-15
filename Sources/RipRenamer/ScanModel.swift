@@ -106,6 +106,8 @@ struct EpisodeProposal: Equatable {
     var confidence: Double = 0
     var notes: [String] = []
     var chosenByHand = false
+    /// A double episode: the episode after `episodeID` that the same file holds.
+    var secondEpisodeID: Int?
     /// The file fits no episode: probably a bonus feature ripped by mistake.
     var likelyExtra = false
     /// Best candidates with their partial scores (shown in the report).
@@ -398,7 +400,12 @@ final class ScanModel {
     }
 
     var movieItems: [ScanItem] { items.filter { kind(of: $0) == .movie } }
-    var episodeItems: [ScanItem] { items.filter { kind(of: $0) == .episode } }
+    /// A long title on a series disc that nobody typed: it may be a double episode (a pilot in one title).
+    func isDoubleCandidate(_ item: ScanItem) -> Bool {
+        kindOverrides[item.url] == nil && item.classification?.kind == .unknown
+            && item.classification?.reasons.contains { $0.contains("double episode") } == true
+    }
+    var episodeItems: [ScanItem] { items.filter { kind(of: $0) == .episode || isDoubleCandidate($0) } }
     var hasMatchableItems: Bool { !movieItems.isEmpty || !episodeItems.isEmpty }
 
     // MARK: - Match
@@ -1006,7 +1013,8 @@ final class ScanModel {
         let members = episodeItems.filter { ScanModel.groupKey(for: $0) == groupKey }
         let files = members.map {
             EpisodeFile(id: $0.url.path, disc: $0.label.disc, titleIndex: $0.label.titleIndex,
-                        duration: $0.info?.duration ?? 0, audioTrackCount: $0.info?.audio.count ?? 0)
+                        duration: $0.info?.duration ?? 0, audioTrackCount: $0.info?.audio.count ?? 0,
+                        doubleOnly: isDoubleCandidate($0))
         }
         let memberPaths = Set(members.map { $0.url.path })
         let outliers = AudioOutlier.find(Dictionary(members.compactMap { item in
@@ -1029,6 +1037,18 @@ final class ScanModel {
         }
         for item in members {
             let assignment = result[item.url.path]
+            if isDoubleCandidate(item) {
+                // Only a double episode turns such a file into an episode; otherwise it stays untyped.
+                guard let second = assignment?.secondEpisode, let first = assignment?.episode,
+                      let index = items.firstIndex(where: { $0.url == item.url }) else { continue }
+                items[index].classification = Classification(
+                    kind: .episode, confidence: 0.65,
+                    reasons: ["Double episode: \(first.code) and \(second.code) (\(Int(((item.info?.duration ?? 0) / 60).rounded())) min)"])
+                episodeProposals[item.url] = EpisodeProposal(
+                    groupKey: groupKey, episodeID: first.id, include: false, confidence: 0.65,
+                    notes: assignment?.notes ?? [], secondEpisodeID: second.id)
+                continue
+            }
             var confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)
             var notes = assignment?.notes ?? []
             // The episode may be right but its number depends on an order nobody confirmed: never rename on its own.
@@ -1145,6 +1165,12 @@ final class ScanModel {
         if let proposal = episodeProposals[item.url] {
             guard let group = seriesGroups[proposal.groupKey], let series = group.selected,
                   let episode = episode(for: item) else { return nil }
+            if let secondID = proposal.secondEpisodeID, let second = group.episodes.first(where: { $0.id == secondID }) {
+                // "Children of the Gods (1)" + "(2)": one title without the part number.
+                let title = episode.name.map { $0.replacingOccurrences(of: #"\s*\(\d+\)\s*$"#, with: "", options: .regularExpression) }
+                return nameBuilder.episodeName(series: series.name, year: series.year, season: episode.season,
+                                               episode: episode.number, endEpisode: second.number, title: title, quality: quality)
+            }
             return nameBuilder.episodeName(series: series.name, year: series.year, season: episode.season,
                                            episode: episode.number, title: episode.name, quality: quality)
         }
