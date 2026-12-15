@@ -651,4 +651,23 @@ import Testing
         let playAll = [EpisodeFile(id: "p", disc: 1, titleIndex: 0, duration: 230 * 60, doubleOnly: true)]
         #expect(EpisodeAssigner.assign(files: playAll, season: 1, episodes: dvd, images: [:])["p"]?.episode == nil)
     }
+
+    // MARK: - Stargate SG-1 S10 D4: the last episode is title 0
+
+    private func sg10() -> [EpisodeInfo] {
+        (1...20).map { EpisodeInfo(id: 1000 + $0, season: 10, number: $0, name: "Ep " + String($0), runtime: 44) }
+    }
+
+    @Test func strongEvidenceBeatsTheDiscPositionOfAFirstTitle() {
+        var files = [EpisodeFile(id: "t00", disc: 4, titleIndex: 0, duration: 43 * 60 + 35)]
+        for k in 1...4 { files.append(EpisodeFile(id: "t0" + String(k), disc: 4, titleIndex: k, duration: 44 * 60)) }
+        let images: [String: ImageEvidence.FileEvidence] = [
+            "t00": .init(similarity: [1020: 0.73, 1019: 0.47, 1017: 0.15], strength: 0.9),
+            "t01": .init(similarity: [1020: 0.45, 1016: 0.3], strength: 0.6),
+            "t02": .init(similarity: [1020: 0.7, 1017: 0.3], strength: 0.8),
+            "t03": .init(similarity: [1018: 1], strength: 0.9),
+            "t04": .init(similarity: [1019: 1], strength: 0.9)]
+        let result = EpisodeAssigner.assign(files: files, season: 10, episodes: sg10(), images: images)
+        #expect(result["t00"]?.episode?.number == 20)
+    }
 }
