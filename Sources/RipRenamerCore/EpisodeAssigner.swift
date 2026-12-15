@@ -81,12 +81,20 @@ public enum EpisodeAssigner {
         // title). The two episodes are then taken; the other files are matched without them.
         let doubles = doubleEpisodes(files, season: season, episodes: episodes, images: rawImages, userEpisodes: userEpisodes)
         if !doubles.isEmpty || files.contains(where: \.doubleOnly) {
-            let taken = Set(doubles.values.flatMap { [$0.first.id, $0.second.id] })
-            let rest = files.filter { doubles[$0.id] == nil && !$0.doubleOnly }
+            let longer = longerEpisodes(files, season: season, episodes: episodes, images: rawImages,
+                                        skipping: Set(doubles.keys), userEpisodes: userEpisodes)
+            let taken = Set(doubles.values.flatMap { [$0.first.id, $0.second.id] } + longer.values.map(\.episode.id))
+            let rest = files.filter { doubles[$0.id] == nil && longer[$0.id] == nil && !$0.doubleOnly }
             var result = assign(files: rest, season: season, episodes: episodes.filter { !taken.contains($0.id) },
                                 images: rawImages.filter { key, _ in rest.contains { $0.id == key } },
                                 outliers: outliers.filter { key, _ in rest.contains { $0.id == key } }, userEpisodes: userEpisodes)
-            for file in files where file.doubleOnly && doubles[file.id] == nil {
+            for (id, found) in longer {
+                result[id] = EpisodeAssignment(
+                    episode: found.episode, confidence: 0.65,
+                    notes: ["Longer than listed (\(Int(found.minutes.rounded())) min vs \(found.listed) min): maybe an extended cut. "
+                            + "Its \(found.reason) points to \(found.episode.code). Check it before renaming."])
+            }
+            for file in files where file.doubleOnly && doubles[file.id] == nil && longer[file.id] == nil {
                 result[file.id] = EpisodeAssignment(
                     episode: nil, confidence: 0,
                     notes: ["Long title on a series disc: special, double episode or play-all? Pick the type by hand."])
@@ -145,6 +153,41 @@ public enum EpisodeAssigner {
         guard offset != 0 else { return first }
         return assignPass(files: files, season: season, episodes: episodes, images: images, offset: offset,
                           userEpisodes: userEpisodes)
+    }
+
+    /// A long file on a series disc that is up to 25 % longer than one listed episode (an extended or final cut): it
+    /// is that episode when credits or frames point to it, or when it is the first title of the first disc and the
+    /// episode is the season's first. Never for a length that only fits the sum of many titles (a play-all).
+    static func longerEpisodes(_ files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
+                               images: [String: ImageEvidence.FileEvidence], skipping: Set<String>,
+                               userEpisodes: Set<String>) -> [String: (episode: EpisodeInfo, minutes: Double, listed: Int, reason: String)] {
+        guard season != 0 else { return [:] }
+        let regular = episodes.filter { $0.season == season }.sorted { $0.number < $1.number }
+        guard let firstEpisode = regular.first, let firstFile = files.min(by: { order($0) < order($1) }) else { return [:] }
+        var result: [String: (episode: EpisodeInfo, minutes: Double, listed: Int, reason: String)] = [:]
+        var used = Set<Int>()
+        for file in files where file.doubleOnly && !skipping.contains(file.id) && !userEpisodes.contains(file.id) && file.duration > 0 {
+            let minutes = file.duration / 60
+            let fitting = regular.filter { episode in
+                guard let listed = episode.runtime(near: minutes), listed > 0, !used.contains(episode.id) else { return false }
+                return minutes > Double(listed) * 0.9 && minutes <= Double(listed) * 1.25
+            }
+            guard !fitting.isEmpty else { continue }
+            var pick: EpisodeInfo?
+            var reason = ""
+            if let top = topEpisode(images, file.id), let match = fitting.first(where: { $0.id == top }) {
+                pick = match
+                reason = "credits or frames"
+            } else if file.id == firstFile.id, let match = fitting.first(where: { $0.id == firstEpisode.id }) {
+                pick = match
+                reason = "place as the first title of the first disc"
+            }
+            if let pick, let listed = pick.runtime(near: minutes) {
+                result[file.id] = (pick, minutes, listed, reason)
+                used.insert(pick.id)
+            }
+        }
+        return result
     }
 
     /// "Children of the Gods (1)" and "(2)": the shared title and the part numbers, when the two names are parts.

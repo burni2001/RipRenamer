@@ -1061,7 +1061,7 @@ final class ScanModel {
                 // Its length fits one episode of the list (a pilot that is one episode in this order): a normal episode.
                 items[index].classification = Classification(
                     kind: .episode, confidence: 0.75,
-                    reasons: ["\(Int(((item.info?.duration ?? 0) / 60).rounded())) min fits \(first.code)", "Long title on a series disc"])
+                    reasons: ["Long title on a series disc (\(Int(((item.info?.duration ?? 0) / 60).rounded())) min), matched to \(first.code)"])
             }
             var confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)
             var notes = assignment?.notes ?? []

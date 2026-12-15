@@ -632,4 +632,23 @@ import Testing
         for k in 1...4 { #expect(result["d1t0" + String(k)]?.episode?.number == k + 1) }
         for k in 0...5 { #expect(result["d2t0" + String(k)]?.episode?.number == k + 6) }
     }
+
+    @Test func aLongerPilotThanListedStillTakesTheFirstEpisode() {
+        // Stargate SG-1 S1 (DVD order): E01 is listed with 90 min, the Blu-ray title runs 97:07.
+        var dvd = [EpisodeInfo(id: 801, season: 1, number: 1, name: "Children of the Gods", runtime: 90)]
+        for n in 2...5 { dvd.append(EpisodeInfo(id: 800 + n, season: 1, number: n, name: "Ep " + String(n), runtime: 45)) }
+        var files = [EpisodeFile(id: "t00", disc: 1, titleIndex: 0, duration: 97 * 60 + 7, doubleOnly: true)]
+        for k in 1...4 { files.append(EpisodeFile(id: "t0" + String(k), disc: 1, titleIndex: k, duration: 44 * 60 + 14)) }
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: dvd, images: [:])
+        #expect(result["t00"]?.episode?.number == 1)
+        #expect((result["t00"]?.confidence ?? 1) <= 0.7)
+        #expect(result["t00"]?.notes.joined().contains("Longer than listed (97 min vs 90 min)") == true)
+        for k in 1...4 { #expect(result["t0" + String(k)]?.episode?.number == k + 1) }
+        // Not the first title of the disc and no evidence: stays untyped. A play-all length never fits.
+        var later = files
+        later[0] = EpisodeFile(id: "t00", disc: 1, titleIndex: 9, duration: 97 * 60, doubleOnly: true)
+        #expect(EpisodeAssigner.assign(files: later, season: 1, episodes: dvd, images: [:])["t00"]?.episode == nil)
+        let playAll = [EpisodeFile(id: "p", disc: 1, titleIndex: 0, duration: 230 * 60, doubleOnly: true)]
+        #expect(EpisodeAssigner.assign(files: playAll, season: 1, episodes: dvd, images: [:])["p"]?.episode == nil)
+    }
 }
