@@ -904,7 +904,7 @@ final class ScanModel {
                 let name = item.url.lastPathComponent
                 // Text read from a file before (same path, size and date) is not read again.
                 let textFile = ScanModel.creditTextFile(for: item.url, pass: pass)
-                if let saved = (try? Data(contentsOf: textFile)).flatMap({ try? JSONDecoder().decode([String].self, from: $0) }) {
+                if let saved = (try? Data(contentsOf: textFile)).flatMap({ try? JSONDecoder().decode([String].self, from: $0) }), !saved.isEmpty {
                     texts[item.url] = lines + saved
                     continue
                 }
@@ -916,12 +916,17 @@ final class ScanModel {
                 if Task.isCancelled { return }
                 lap("Credits: extract frames", since: extractStart, detail: "\(name), \(pass), \(frames.count) frames")
                 let ocrStart = ContinuousClock.now
-                let found = await CreditReader.lines(in: frames)
+                let read = await CreditReader.read(frames)
+                let found = read.lines
                 if Task.isCancelled { return }
-                lap("Credits: text recognition", since: ocrStart, detail: "\(name), \(pass), \(found.count) lines")
+                let problem = read.failedFrames > 0 ? ", \(read.failedFrames) of \(frames.count) frames failed: \(read.firstError ?? "?")" : ""
+                lap("Credits: text recognition", since: ocrStart, detail: "\(name), \(pass), \(found.count) lines\(problem)")
                 texts[item.url] = lines + found
-                try? FileManager.default.createDirectory(at: textFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? JSONEncoder().encode(found).write(to: textFile)
+                // An empty result (failed frames, black frames) is not kept: the next run reads the file again.
+                if !found.isEmpty {
+                    try? FileManager.default.createDirectory(at: textFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try? JSONEncoder().encode(found).write(to: textFile)
+                }
             }
         }
         let regulars = CreditMatcher.regulars(texts: Array(texts.values), credits: credits)
