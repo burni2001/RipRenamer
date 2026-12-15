@@ -86,4 +86,20 @@ private func title(_ id: String, minutes: Double, label: DiscLabel, layout: Stri
         #expect(result["t00"]?.kind == .episode)
         #expect(result["t00"]?.needsReview == false)
     }
+
+    @Test func aWrongDuplicateHintCanBeTakenBack() {
+        func sized(_ id: String, _ size: Int64) -> DiscTitle {
+            DiscTitle(id: id, duration: 44 * 60 + 14, label: series, trackLayout: "a", fileSize: size)
+        }
+        // Stargate SG-1: every episode is 44:14, sizes 7.79 and 7.80 GB differ by more than 0.1 %.
+        let near = Classifier.classify(disc: [sized("t02", 7_800_000_000), sized("t04", 7_790_000_000)])
+        #expect(near["t04"]?.possibleDuplicateOf == nil)
+        // Byte-equal files are flagged; the hint can be taken back and restores the confidence.
+        var copy = Classifier.classify(disc: [sized("t02", 7_800_000_000), sized("t04", 7_800_000_000)])["t04"]!
+        #expect(copy.possibleDuplicateOf == "t02")
+        #expect(copy.confidence <= 0.5)
+        copy.clearPossibleDuplicate()
+        #expect(copy.possibleDuplicateOf == nil)
+        #expect(copy.confidence > 0.7)
+    }
 }

@@ -108,7 +108,7 @@ public enum EpisodeAssigner {
     }
 
     /// The episode credits or frames clearly point to (strength 50 % or more), if any.
-    static func topEpisode(_ images: [String: ImageEvidence.FileEvidence], _ id: String) -> Int? {
+    public static func topEpisode(_ images: [String: ImageEvidence.FileEvidence], _ id: String) -> Int? {
         guard let evidence = images[id], evidence.strength >= 0.5 else { return nil }
         return evidence.similarity.max(by: { $0.value < $1.value })?.key
     }

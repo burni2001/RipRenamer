@@ -14,6 +14,23 @@ public struct Classification: Sendable, Equatable {
     /// 0...1. Below `Classifier.askThreshold` the app asks instead of guessing.
     public var confidence: Double
     public var reasons: [String]
+    /// The confidence before the "possible duplicate" cap, to restore it when the hint turns out wrong.
+    public var confidenceBeforeDuplicateCap: Double?
+
+    public static let possibleDuplicatePrefix = "Possible duplicate: same length and tracks as "
+
+    /// The title this one may duplicate, when the classifier flagged it.
+    public var possibleDuplicateOf: String? {
+        reasons.first { $0.hasPrefix(Classification.possibleDuplicatePrefix) }
+            .map { String($0.dropFirst(Classification.possibleDuplicatePrefix.count)) }
+    }
+
+    /// Takes the hint back and restores the confidence.
+    public mutating func clearPossibleDuplicate() {
+        reasons.removeAll { $0.hasPrefix(Classification.possibleDuplicatePrefix) }
+        if let before = confidenceBeforeDuplicateCap { confidence = before }
+        confidenceBeforeDuplicateCap = nil
+    }
 
     public init(kind: MediaKind, confidence: Double, reasons: [String]) {
         self.kind = kind
@@ -43,10 +60,10 @@ public struct DiscTitle: Sendable, Equatable {
         self.fileSize = fileSize
     }
 
-    /// False when both sizes are known and differ by more than 1 %: then the titles hold different video.
+    /// False when both sizes are known and differ by more than 0.1 %: then the titles hold different video.
     func similarSize(to other: DiscTitle) -> Bool {
         guard let a = fileSize, let b = other.fileSize, max(a, b) > 0 else { return true }
-        return Double(abs(a - b)) / Double(max(a, b)) <= 0.01
+        return Double(abs(a - b)) / Double(max(a, b)) <= 0.001
     }
 }
 
@@ -142,8 +159,9 @@ public enum Classifier {
         }
         for (id, earlier) in duplicateOf {
             guard var classification = result[id] else { continue }
+            classification.confidenceBeforeDuplicateCap = classification.confidence
             classification.confidence = min(classification.confidence, 0.5)
-            classification.reasons.append("Possible duplicate: same length and tracks as \(earlier)")
+            classification.reasons.append(Classification.possibleDuplicatePrefix + earlier)
             result[id] = classification
         }
         return result

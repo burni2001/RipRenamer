@@ -1011,6 +1011,17 @@ final class ScanModel {
                                             images: group.evidence.filter { memberPaths.contains($0.key) },
                                             outliers: outliers,
                                             userEpisodes: Set(members.filter { kindOverrides[$0.url] == .episode }.map { $0.url.path }))
+        // The classifier flags files of the same length, tracks and size as possible duplicates. Episodes of one season
+        // often are: when credits or frames point the two files to different episodes, the hint is wrong.
+        let evidence = group.evidence
+        for item in members {
+            guard let earlierName = items.first(where: { $0.url == item.url })?.classification?.possibleDuplicateOf,
+                  let earlier = members.first(where: { $0.url.lastPathComponent == earlierName }),
+                  let mine = EpisodeAssigner.topEpisode(evidence, item.url.path),
+                  let theirs = EpisodeAssigner.topEpisode(evidence, earlier.url.path), mine != theirs,
+                  let index = items.firstIndex(where: { $0.url == item.url }) else { continue }
+            items[index].classification?.clearPossibleDuplicate()
+        }
         for item in members {
             let assignment = result[item.url.path]
             var confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)
