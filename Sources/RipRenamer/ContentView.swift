@@ -277,7 +277,10 @@ struct ContentView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             let stopMatch = model.isMatching && model.canStop
             Button {
-                if stopMatch { model.stop() } else { model.startMatch(settings: settings) }
+                if stopMatch { model.stop() } else {
+                    // Option-click: look at every file again, not only the new ones.
+                    model.startMatch(settings: settings, rematchAll: NSEvent.modifierFlags.contains(.option))
+                }
             } label: {
                 ActionIcon(title: stopMatch ? "Stop" : "Match", icon: stopMatch ? "stop.fill" : "wand.and.stars")
             }
@@ -286,7 +289,7 @@ struct ContentView: View {
             .modifier(ProminentGlass(active: matchIsNext))
             .help(stopMatch ? "Stop matching (⌘.)" : model.isMatching ? "Matching is running"
                   : model.hasMatchableItems
-                  ? "Look up movies on TMDB and episodes on TheTVDB"
+                  ? "Look up movies on TMDB and episodes on TheTVDB. Files matched before are kept (Option-click: match all again)"
                   : "Scan a folder with movies or episodes first. Right-click a file to set its type.")
 
             Menu {

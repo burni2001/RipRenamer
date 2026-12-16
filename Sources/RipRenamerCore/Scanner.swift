@@ -9,9 +9,12 @@ public struct ScanItem: Sendable, Identifiable, Equatable {
     public var classification: Classification?
     public var quality: Quality?
     public var error: String?
+    /// Modification date when the file was read: with the size it tells a later scan the file is unchanged.
+    public var modified: Date?
 
     public init(url: URL, info: MediaInfo?, label: DiscLabel, classification: Classification? = nil,
-                quality: Quality? = nil, error: String? = nil) {
+                quality: Quality? = nil, error: String? = nil, modified: Date? = nil) {
+        self.modified = modified
         self.url = url
         self.info = info
         self.label = label
@@ -58,11 +61,27 @@ public enum Scanner {
 
     /// Probes all files (a few at a time), then classifies each disc as a whole.
     public static func scan(folder: URL, probe: FFProbe, maxConcurrent: Int = 4,
+                            reuse: [URL: ScanItem] = [:],
                             progress: (@Sendable (Int, Int) -> Void)? = nil) async -> [ScanItem] {
         let files = findVideos(in: folder)
-        var items = await probeAll(files, probe: probe, maxConcurrent: maxConcurrent, progress: progress)
-        classify(&items)
+        // Files that are still the same (path, size, date) keep what the app knows about them: no new ffprobe run.
+        var kept: [URL: ScanItem] = [:]
+        var fresh: [URL] = []
+        for file in files {
+            if let old = reuse[file], canReuse(old, at: file) { kept[file] = old } else { fresh.append(file) }
+        }
+        let probed = await probeAll(fresh, probe: probe, maxConcurrent: maxConcurrent, progress: progress)
+        let probedByURL = Dictionary(probed.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
+        var items = files.compactMap { kept[$0] ?? probedByURL[$0] }
+        classify(&items, only: Set(probed.map(\.url)))
         return items
+    }
+
+    /// The file on disk is the one the item was read from.
+    public static func canReuse(_ item: ScanItem, at file: URL) -> Bool {
+        guard let info = item.info, let modified = item.modified else { return false }
+        let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        return Int64(values?.fileSize ?? -1) == info.fileSize && values?.contentModificationDate == modified
     }
 
     /// Probes the given files without classifying them (for tests against known files).
@@ -101,7 +120,9 @@ public enum Scanner {
     static func probeOne(_ file: URL, probe: FFProbe) async -> ScanItem {
         do {
             let info = try await probe.probe(file)
-            return makeItem(url: file, info: info)
+            var item = makeItem(url: file, info: info)
+            item.modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            return item
         } catch {
             return ScanItem(url: file, info: nil,
                             label: DiscLabelParser.parse(file.lastPathComponent),
@@ -127,7 +148,8 @@ public enum Scanner {
     }
 
     /// Groups items by disc and classifies each group.
-    public static func classify(_ items: inout [ScanItem]) {
+    /// With `only`, the whole disc is looked at but just the listed files get the result: the others keep theirs.
+    public static func classify(_ items: inout [ScanItem], only: Set<URL>? = nil) {
         let groups = Dictionary(grouping: items.indices.filter { items[$0].info != nil }) { items[$0].discKey }
         for indices in groups.values {
             let titles = indices.map { index -> DiscTitle in
@@ -137,7 +159,7 @@ public enum Scanner {
                                  fileSize: item.info!.fileSize)
             }
             let result = Classifier.classify(disc: titles)
-            for index in indices {
+            for index in indices where only?.contains(items[index].url) ?? true {
                 items[index].classification = result[items[index].url.lastPathComponent]
             }
         }

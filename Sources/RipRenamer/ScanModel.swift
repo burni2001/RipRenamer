@@ -185,6 +185,8 @@ final class ScanModel {
                                                                         options: settingsRef?.sceneOptions ?? SceneNameOptions()) }
     /// True after a scan found files and before the next Match: Match is then the next step.
     var matchPending = false
+    /// Files that were matched before this run started: they keep their result and their episode (see matchAll).
+    private var settledForMatch = Set<URL>()
 
     init() {
         canUndo = renamer.lastUndoable() != nil
@@ -204,10 +206,11 @@ final class ScanModel {
         runningTask = Task { await scan(settings: settings, folder: folder); runningTask = nil; canStop = false }
     }
 
-    func startMatch(settings: AppSettings) {
+    /// `rematchAll` throws the earlier results away and looks at every file again.
+    func startMatch(settings: AppSettings, rematchAll: Bool = false) {
         guard runningTask == nil else { return }
         canStop = true
-        runningTask = Task { await matchAll(settings: settings); runningTask = nil; canStop = false }
+        runningTask = Task { await matchAll(settings: settings, rematchAll: rematchAll); runningTask = nil; canStop = false }
     }
 
     /// Stops the running scan or match. Finished results stay; running tools are terminated.
@@ -239,7 +242,10 @@ final class ScanModel {
         benchmark = nil
         let scanStart = ContinuousClock.now
 
-        let result = await Scanner.scan(folder: URL(fileURLWithPath: path), probe: probe) { done, total in
+        // The same folder again: files that did not change keep what the app knows about them (no new reading).
+        let previous: [URL: ScanItem] = benchmark == nil && path == lastScannedFolder
+            ? Dictionary(items.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first }) : [:]
+        let result = await Scanner.scan(folder: URL(fileURLWithPath: path), probe: probe, reuse: previous) { done, total in
             Task { @MainActor in self.progress = (done, total) }
         }
         if Task.isCancelled {
@@ -247,15 +253,20 @@ final class ScanModel {
             statusText = "Scan stopped"
             return
         }
+        // A changed file is read again: what was found for its old version is dropped. Unchanged files keep everything.
+        let unchanged = Set(result.filter { new in previous[new.url].map { $0 == new } ?? false }.map(\.url))
         items = result
         let present = Set(result.map(\.url))
-        proposals = proposals.filter { present.contains($0.key) }
-        episodeProposals = episodeProposals.filter { present.contains($0.key) }
+        proposals = proposals.filter { present.contains($0.key) && (previous.isEmpty || unchanged.contains($0.key)) }
+        episodeProposals = episodeProposals.filter { present.contains($0.key) && (previous.isEmpty || unchanged.contains($0.key)) }
         kindOverrides = kindOverrides.filter { present.contains($0.key) }
         lastScannedFolder = path
         lap("Scan (ffprobe)", since: scanStart, detail: "\(result.count) files")
         if result.isEmpty { errorMessage = "No MKV files in \(path)." }
-        matchPending = hasMatchableItems
+        matchPending = hasUnmatchedItems
+        if !previous.isEmpty, !unchanged.isEmpty, matchPending {
+            infoMessage = "\(unchanged.count) matched files kept; Match looks only at the \(unmatchedCount) new ones."
+        }
     }
 
     // MARK: - Benchmark
@@ -407,21 +418,39 @@ final class ScanModel {
     }
     var episodeItems: [ScanItem] { items.filter { kind(of: $0) == .episode || isDoubleCandidate($0) } }
     var hasMatchableItems: Bool { !movieItems.isEmpty || !episodeItems.isEmpty }
+    private func isMatched(_ item: ScanItem) -> Bool { proposals[item.url] != nil || episodeProposals[item.url] != nil }
+    var unmatchedCount: Int { (movieItems + episodeItems).filter { !isMatched($0) }.count }
+    var hasUnmatchedItems: Bool { unmatchedCount > 0 }
 
     // MARK: - Match
 
-    func matchAll(settings: AppSettings) async {
+    func matchAll(settings: AppSettings, rematchAll: Bool = false) async {
         guard !isMatching else { return }
         errorMessage = nil
+        if rematchAll {
+            proposals = [:]
+            episodeProposals = [:]
+            seriesGroups = [:]
+            pendingSeriesChoices = []
+        }
+        // Files matched before keep their result and their episode; only new or changed files are looked at.
+        settledForMatch = Set(items.filter { isMatched($0) }.map(\.url))
+        if !rematchAll, !hasUnmatchedItems, hasMatchableItems {
+            infoMessage = "Everything is matched already. Use Rematch All to look at the files again."
+            settledForMatch = []
+            matchPending = false
+            return
+        }
         isMatching = true
         var stopped = false
         defer {
             isMatching = false
+            settledForMatch = []
             // Stopped: the wand stays the next step, so Match can run again.
             matchPending = stopped
             if stopped { statusText = "Match stopped. Finished results are kept, press Match to continue." }
         }
-        progress = (0, movieItems.count + episodeItems.count)
+        progress = (0, unmatchedCount)
         timings.removeAll { $0.label != "Scan (ffprobe)" }
         let matchStart = ContinuousClock.now
         if !movieItems.isEmpty {
@@ -440,7 +469,7 @@ final class ScanModel {
             return
         }
         let database = TMDBClient(key: settings.tmdbKey)
-        for item in movieItems {
+        for item in movieItems where !settledForMatch.contains(item.url) {
             if Task.isCancelled { return }
             var proposal = proposals[item.url] ?? MovieProposal()
             if proposal.edition.isEmpty {
@@ -506,7 +535,7 @@ final class ScanModel {
         labelHintTitles = [:]
         seasonAssumed = []
         var done: [String: SeriesNameSearch.Resolution?] = [:]
-        for item in items where kind(of: item) == .episode || isUnconfirmedMovie(item) {
+        for item in items where (kind(of: item) == .episode || isUnconfirmedMovie(item)) && !settledForMatch.contains(item.url) {
             if Task.isCancelled { return }
             // A long title that looks like a movie but whose disc name names an episode of a known series.
             let movieCandidate = kind(of: item) != .episode
@@ -576,6 +605,8 @@ final class ScanModel {
         let groups = Dictionary(grouping: episodeItems, by: ScanModel.groupKey(for:))
         for (key, members) in groups.sorted(by: { $0.key < $1.key }) {
             if Task.isCancelled { return }
+            // Every file of the group was matched before: nothing to do (the series group is still there).
+            if seriesGroups[key] != nil, members.allSatisfy({ settledForMatch.contains($0.url) }) { continue }
             let first = members[0]
             let query = Edition.strip(first.label.title)
             var group = SeriesGroup(key: key, query: query, season: first.label.season ?? 1,
@@ -613,6 +644,12 @@ final class ScanModel {
                     }
                 }
                 if group.candidates.isEmpty { group.error = "No TheTVDB match for \"\(query)\"" }
+                // What was read from the files matched before stays: new files are compared next to it.
+                if let old = seriesGroups[key], old.selectedID == group.selectedID {
+                    group.images = old.images
+                    group.credits = old.credits
+                    group.creditNames = old.creditNames
+                }
                 seriesGroups[key] = group
                 if group.selectedID != nil {
                     await loadEpisodes(groupKey: key, settings: settings, database: database)
@@ -628,7 +665,7 @@ final class ScanModel {
                     return
                 }
             }
-            progress = (progress.done + members.count, progress.total)
+            progress = (progress.done + members.filter { !settledForMatch.contains($0.url) }.count, progress.total)
         }
     }
 
@@ -894,10 +931,12 @@ final class ScanModel {
         // need no key frames or credits.
         let audioOutliers = AudioOutlier.find(Dictionary(members.compactMap { item in
             item.info.flatMap { $0.audio.isEmpty ? nil : (item.url.path, $0.audio) } }, uniquingKeysWith: { first, _ in first }))
+        // Files matched before are not read again: their saved credit text only helps to tell regular names apart.
+        let settledMembers = members.filter { settledForMatch.contains($0.url) }
         let readable = members.filter { member in
-            kindOverrides[member.url] == .episode
+            !settledForMatch.contains(member.url) && (kindOverrides[member.url] == .episode
                 || (audioOutliers[member.url.path] == nil
-                    && !EpisodeAssigner.clearlyOffLength(duration: member.info?.duration ?? 0, candidates: candidates))
+                    && !EpisodeAssigner.clearlyOffLength(duration: member.info?.duration ?? 0, candidates: candidates)))
         }
         let subjects = readable.map { EvidenceSubject(url: $0.url, duration: $0.info?.duration ?? 0) }
             + probes.map { EvidenceSubject(url: $0.url, duration: $0.duration) }
@@ -912,6 +951,12 @@ final class ScanModel {
         // Names that turn up in many files (producers, regular cast) are left out: they don't tell episodes apart.
         var texts: [URL: [String]] = [:]
         for (pass, isEnd) in [("opening", false), ("end credits", true)] {
+            for member in settledMembers {
+                let file = ScanModel.creditTextFile(for: member.url, pass: pass)
+                if let saved = (try? Data(contentsOf: file)).flatMap({ try? JSONDecoder().decode([String].self, from: $0) }) {
+                    texts[member.url, default: []] += saved
+                }
+            }
             let regulars = CreditMatcher.regulars(texts: Array(texts.values), credits: credits)
             for (index, item) in subjects.enumerated() {
                 let lines = texts[item.url] ?? []
@@ -1005,7 +1050,10 @@ final class ScanModel {
             }
             images[path] = nil
         }
-        seriesGroups[groupKey]?.images = images
+        // Files matched before keep the frame evidence they had.
+        var merged = images
+        for member in settledMembers { if let old = group.images[member.url.path] { merged[member.url.path] = old } }
+        seriesGroups[groupKey]?.images = merged
         #endif
         assignEpisodes(groupKey: groupKey)
     }
@@ -1029,14 +1077,20 @@ final class ScanModel {
         let outliers = AudioOutlier.find(Dictionary(members.compactMap { item in
                                                         item.info.flatMap { $0.audio.isEmpty ? nil : (item.url.path, $0.audio) } },
                                                     uniquingKeysWith: { first, _ in first }))
+        // Files matched in an earlier run keep their episode; it counts as taken for the new ones.
+        var pinned: [String: Int] = [:]
+        for member in members where settledForMatch.contains(member.url) {
+            if let id = episodeProposals[member.url]?.episodeID { pinned[member.url.path] = id }
+        }
         let result = EpisodeAssigner.assign(files: files, season: group.season, episodes: group.episodes,
                                             images: group.evidence.filter { memberPaths.contains($0.key) },
                                             outliers: outliers,
-                                            userEpisodes: Set(members.filter { kindOverrides[$0.url] == .episode }.map { $0.url.path }))
+                                            userEpisodes: Set(members.filter { kindOverrides[$0.url] == .episode }.map { $0.url.path }),
+                                            pinned: pinned)
         // The classifier flags files of the same length, tracks and size as possible duplicates. Episodes of one season
         // often are: when credits or frames point the two files to different episodes, the hint is wrong.
         let evidence = group.evidence
-        for item in members {
+        for item in members where !settledForMatch.contains(item.url) {
             guard let earlierName = items.first(where: { $0.url == item.url })?.classification?.possibleDuplicateOf,
                   let earlier = members.first(where: { $0.url.lastPathComponent == earlierName }),
                   let mine = EpisodeAssigner.topEpisode(evidence, item.url.path),
@@ -1044,7 +1098,7 @@ final class ScanModel {
                   let index = items.firstIndex(where: { $0.url == item.url }) else { continue }
             items[index].classification?.clearPossibleDuplicate()
         }
-        for item in members {
+        for item in members where !settledForMatch.contains(item.url) {
             let assignment = result[item.url.path]
             if isDoubleCandidate(item) {
                 // Only a double episode turns such a file into an episode; otherwise it stays untyped.

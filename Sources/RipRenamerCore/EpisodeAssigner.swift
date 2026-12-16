@@ -67,7 +67,8 @@ public enum EpisodeAssigner {
     public static func assign(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
                               images rawImages: [String: ImageEvidence.FileEvidence] = [:],
                               outliers: [String: String] = [:],
-                              userEpisodes: Set<String> = []) -> [String: EpisodeAssignment] {
+                              userEpisodes: Set<String> = [],
+                              pinned: [String: Int] = [:]) -> [String: EpisodeAssignment] {
         // A long title that fits one episode of this list (the pilot as a single DVD episode) is a normal file.
         let files = files.map { file -> EpisodeFile in
             var file = file
@@ -87,7 +88,8 @@ public enum EpisodeAssigner {
             let rest = files.filter { doubles[$0.id] == nil && longer[$0.id] == nil && !$0.doubleOnly }
             var result = assign(files: rest, season: season, episodes: episodes.filter { !taken.contains($0.id) },
                                 images: rawImages.filter { key, _ in rest.contains { $0.id == key } },
-                                outliers: outliers.filter { key, _ in rest.contains { $0.id == key } }, userEpisodes: userEpisodes)
+                                outliers: outliers.filter { key, _ in rest.contains { $0.id == key } }, userEpisodes: userEpisodes,
+                                pinned: pinned)
             for (id, found) in longer {
                 result[id] = EpisodeAssignment(
                     episode: found.episode, confidence: 0.65,
@@ -114,7 +116,7 @@ public enum EpisodeAssigner {
         if !alternates.isEmpty {
             var result = assign(files: files.filter { alternates[$0.id] == nil }, season: season, episodes: episodes,
                                 images: rawImages.filter { alternates[$0.key] == nil }, outliers: outliers.filter { alternates[$0.key] == nil },
-                                userEpisodes: userEpisodes)
+                                userEpisodes: userEpisodes, pinned: pinned)
             // Only a guess: the file is matched like the richer one (same episode allowed) and flagged for review.
             for (id, whole) in alternates where !userEpisodes.contains(id) {
                 let sister = result[whole]
@@ -130,7 +132,8 @@ public enum EpisodeAssigner {
         // they get no episode, so they don't take one from a real episode.
         if !outliers.isEmpty {
             var result = assign(files: files.filter { outliers[$0.id] == nil }, season: season, episodes: episodes,
-                                images: rawImages.filter { outliers[$0.key] == nil }, userEpisodes: userEpisodes)
+                                images: rawImages.filter { outliers[$0.key] == nil }, userEpisodes: userEpisodes,
+                                pinned: pinned)
             for (id, reason) in outliers where files.contains(where: { $0.id == id }) {
                 result[id] = EpisodeAssignment(episode: nil, confidence: 0, notes: [reason], likelyExtra: true)
             }
@@ -147,13 +150,13 @@ public enum EpisodeAssigner {
         let images = removingHubs(rawImages, voters: voters)
         func run(_ files: [EpisodeFile]) -> [String: EpisodeAssignment] {
             let first = assignPass(files: files, season: season, episodes: episodes, images: images, offset: 0,
-                                   userEpisodes: userEpisodes)
+                                   userEpisodes: userEpisodes, pinned: pinned)
             // Titles missing from the folder (moved away, ripped elsewhere) shift every disc position.
             // Files that credits or frames pinned down show the shift; the others are then judged by it.
             let offset = estimatedOffset(files: files, season: season, episodes: episodes, images: images, assigned: first)
             guard offset != 0 else { return first }
             return assignPass(files: files, season: season, episodes: episodes, images: images, offset: offset,
-                              userEpisodes: userEpisodes)
+                              userEpisodes: userEpisodes, pinned: pinned)
         }
         let all = run(files)
         // A title far too short or long for every episode of the season (a featurette at the end of the disc) ends up
@@ -342,7 +345,8 @@ public enum EpisodeAssigner {
 
     private static func assignPass(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
                                    images: [String: ImageEvidence.FileEvidence], offset: Int,
-                                   userEpisodes: Set<String> = []) -> [String: EpisodeAssignment] {
+                                   userEpisodes: Set<String> = [],
+                                   pinned: [String: Int] = [:]) -> [String: EpisodeAssignment] {
         var result: [String: EpisodeAssignment] = [:]
         let specialsDisc = season == 0
         let seasonEpisodes = episodes.filter { $0.season == season && season != 0 }.sorted { $0.number < $1.number }
@@ -470,6 +474,13 @@ public enum EpisodeAssigner {
             }
         }
 
+        // Files matched in an earlier run keep their episode; it is taken for the others.
+        for (fileIndex, file) in ordered.enumerated() {
+            guard let episodeID = pinned[file.id] else { continue }
+            var row = [Double](repeating: 0, count: candidates.count)
+            if let index = candidates.firstIndex(where: { $0.id == episodeID }) { row[index] = 5 }
+            scores[fileIndex] = row
+        }
         var assignment = Hungarian.maximize(scores)
         // Files of one disc that credits or frames tie on the same episodes (a two-parter) are in disc order:
         // the lower title index gets the lower episode number. Length alone can swap the parts.

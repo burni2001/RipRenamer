@@ -58,6 +58,8 @@ struct RipRenamerApp: App {
                 Button("Scan Inbox") { model.startScan(settings: settings) }
                     .keyboardShortcut("r")
                     .disabled(model.isScanning)
+                Button("Rematch All") { model.startMatch(settings: settings, rematchAll: true) }
+                    .disabled(model.isScanning || model.isMatching || !model.hasMatchableItems)
             }
         }
 
