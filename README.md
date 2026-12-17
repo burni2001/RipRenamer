@@ -29,7 +29,8 @@ RipRenamer is a macOS app for people who rip their own DVDs and Blu-rays with Ma
 
 **Ripping with MakeMKV**
 - RipRenamer detects MakeMKV and shows it in Settings → Ripping.
-- With MakeMKV installed, the toolbar has a Rip Discs button (File → Rip Discs in Terminal…, ⇧⌘R). The rip runs in Terminal with a progress bar, and the same button becomes Stop Ripping while a rip is running.
+- The toolbar can be customized: right-click it (or View → Customize Toolbar…) to reorder, hide or group the buttons with spaces.
+- With MakeMKV installed, the toolbar has a Start MakeMKV in Terminal button (File → Start MakeMKV in Terminal…, ⇧⌘R). The rip runs in Terminal with a progress bar, and the same button becomes Stop MakeMKV in Terminal while a rip is running.
 
 **Everything else**
 - Stop button (⌘.) for scanning and matching.
