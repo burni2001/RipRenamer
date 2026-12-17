@@ -433,9 +433,10 @@ final class LibraryModel {
     }
 
     /// Effective source and REMUX of the chosen rows, for the checkmarks in the menu.
-    func sources(of ids: Set<URL>) -> [(source: String?, remux: Bool)] {
-        movies.filter { ids.contains($0.id) }.map { ($0.effectiveSource, $0.effectiveRemux) }
-            + entries.filter { ids.contains($0.id) && $0.kind == .episode }.map { ($0.effectiveSource, $0.effectiveRemux) }
+    func sources(of ids: Set<URL>, settings: AppSettings) -> [(source: String?, remux: Bool)] {
+        let builder = builder(settings)
+        return movies.filter { ids.contains($0.id) }.map { ($0.effectiveSource, $0.effectiveRemux(builder)) }
+            + entries.filter { ids.contains($0.id) && $0.kind == .episode }.map { ($0.effectiveSource, $0.effectiveRemux(builder)) }
     }
 
     /// Free text like "Grindhouse, 35mm Scan"; empty removes the edition, nil goes back to the old name's.

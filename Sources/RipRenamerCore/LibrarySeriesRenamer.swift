@@ -10,16 +10,19 @@ public struct ParsedEpisodeName: Equatable, Sendable {
     public var titleHint: String?
     public var source: String?
     public var remux = false
+    /// The name marks an encode (DVDRip, x264…), not the untouched disc stream.
+    public var encoded = false
     public var group: String?
 
     public init(season: Int? = nil, episode: Int? = nil, endEpisode: Int? = nil, titleHint: String? = nil,
-                source: String? = nil, remux: Bool = false, group: String? = nil) {
+                source: String? = nil, remux: Bool = false, encoded: Bool = false, group: String? = nil) {
         self.season = season
         self.episode = episode
         self.endEpisode = endEpisode
         self.titleHint = titleHint
         self.source = source
         self.remux = remux
+        self.encoded = encoded
         self.group = group
     }
 }
@@ -54,6 +57,7 @@ public enum EpisodeNameParser {
             .filter { $0 != "-" }
         if !words.isEmpty { result.titleHint = words.joined(separator: " ") }
         (result.source, result.remux) = MovieNameParser.source(in: " " + after.joined(separator: " ") + " ")
+        result.encoded = MovieNameParser.isEncode(" " + after.joined(separator: " ") + " ")
         return result
     }
 
@@ -159,7 +163,10 @@ public struct LibraryEntry: Identifiable, Sendable, Equatable {
     }
 
     public var effectiveSource: String? { sourceOverride ?? parsed.source }
-    public var effectiveRemux: Bool { remuxOverride ?? (effectiveSource == nil ? true : parsed.remux) }
+    public func effectiveRemux(_ builder: SceneNameBuilder) -> Bool {
+        MovieNameParser.remux(override: remuxOverride, source: effectiveSource, parsed: parsed.remux,
+                              encoded: parsed.encoded, group: parsed.group, builder: builder)
+    }
 
     public var willRename: Bool {
         switch status {
@@ -472,11 +479,11 @@ public enum LibrarySeriesRenamer {
             if let source = entry.effectiveSource {
                 quality.source = source
             } else {
-                entry.problems.append("Source not in the old name: assumed \(quality.source)" + (entry.effectiveRemux ? " REMUX" : ""))
+                entry.problems.append("Source not in the old name: assumed \(quality.source)" + (entry.effectiveRemux(builder) ? " REMUX" : ""))
                 sure = false
             }
             var builder = builder
-            if !entry.effectiveRemux { builder.remuxToken = "" }
+            if !entry.effectiveRemux(builder) { builder.remuxToken = "" }
             if let group = entry.parsed.group, !LibraryRenamer.isOwnTag(group, builder: builder) {
                 builder.tag = group
                 builder.options.releaseTag = true

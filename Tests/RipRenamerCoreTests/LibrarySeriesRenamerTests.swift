@@ -9,7 +9,7 @@ import Testing
         #expect(EpisodeNameParser.parse("Futurama - 1x07 - My Three Suns").season == 1)
         #expect(EpisodeNameParser.parse("Futurama - 1x07 - My Three Suns").episode == 7)
         #expect(EpisodeNameParser.parse("Show.S03E05E06.German.720p.HDTV.x264-GRP")
-                == ParsedEpisodeName(season: 3, episode: 5, endEpisode: 6, source: "HDTV", group: "GRP"))
+                == ParsedEpisodeName(season: 3, episode: 5, endEpisode: 6, source: "HDTV", encoded: true, group: "GRP"))
         #expect(EpisodeNameParser.parse("Show S01E01-E02").endEpisode == 2)
         #expect(EpisodeNameParser.parse("Show S01E01-02").endEpisode == 2)
         // A resolution is no episode number.
@@ -254,6 +254,28 @@ import Testing
         }
         let planned = LibrarySeriesRenamer.plan(series: series, entries: entries, builder: builder)
         #expect(planned.allSatisfy { $0.status == .unchanged },
+                "\(planned.filter { $0.status != .unchanged }.map { ($0.url.lastPathComponent, $0.newName ?? "-") })")
+    }
+
+    /// Regression: a rip sorted into "Doctor Who (2005)/Staffel 1" renames the folders on the way in;
+    /// Rename Library then finds nothing to change.
+    @Test func ripIntoOldFoldersLeavesNothingForRenameLibrary() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let show = SeriesCandidate(id: 78804, name: "Doctor Who", year: 2005)
+        let rose = EpisodeInfo(id: 1, season: 1, number: 1, name: "Rose")
+        let inbox = makeFile("Inbox/t00.mkv")
+        makeFile("Series/Doctor Who (2005)/Staffel 1/keep.txt")
+        let library = root.appendingPathComponent("Series")
+        let name = builder.episodeName(series: show, episode: rose, quality: Quality(Self.info))
+        let placement = LibraryPlacer(seriesRoots: [library], movieRoot: nil)
+            .placeEpisode(file: inbox, name: name, series: show.name, year: show.year, tvdbID: show.id, season: 1)
+        #expect(placement.problem == nil && placement.folderRenames.count == 2)
+        _ = try Renamer(journalFolder: root.appendingPathComponent("Journal"))
+            .apply(placement.folderRenames + placement.operations)
+        let found = LibrarySeriesRenamer.discover(root: library, protected: [library])
+        let (series, entries) = recognized(found, seasons: [1: [rose]])
+        let planned = LibrarySeriesRenamer.plan(series: series, entries: entries, builder: builder)
+        #expect(!planned.isEmpty && planned.allSatisfy { $0.status == .unchanged },
                 "\(planned.filter { $0.status != .unchanged }.map { ($0.url.lastPathComponent, $0.newName ?? "-") })")
     }
 

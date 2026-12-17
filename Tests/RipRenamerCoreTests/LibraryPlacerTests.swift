@@ -73,16 +73,61 @@ import Foundation
         #expect(placer.seasonFolderName(in: series, season: 4) == "Season 4")
     }
 
+    /// An existing "Doctor Who (2005)/Staffel 1" is renamed in the same run, never doubled; afterwards
+    /// Rename Library has nothing left to change.
+    @Test func existingFoldersGetTheLibraryScheme() throws {
+        let a = try temp(), inbox = try temp()
+        let series = a.appendingPathComponent("Doctor Who (2005)")
+        try mkdir(series.appendingPathComponent("Staffel 1"))
+        try touch(series.appendingPathComponent("Staffel 1/Old.S01E01.mkv"))
+        let file = inbox.appendingPathComponent("t00.mkv")
+        try touch(file)
+        let placer = LibraryPlacer(seriesRoots: [a], movieRoot: nil)
+        let p = placer.placeEpisode(file: file, name: "Doctor.Who.2005.S01E02", series: "Doctor Who", year: 2005,
+                                    tvdbID: 78804, season: 1)
+        let renamed = a.appendingPathComponent("Doctor Who (2005) [tvdbid-78804]")
+        #expect(p.problem == nil)
+        #expect(p.folderRenames.map(\.destination.lastPathComponent) == ["Season 1", "Doctor Who (2005) [tvdbid-78804]"])
+        #expect(p.folder.path == renamed.appendingPathComponent("Season 1").path)
+        #expect(p.newFolders.isEmpty)
+        let operations = p.folderRenames + p.operations
+        #expect(Renamer.validate(operations).isEmpty)
+        let journalDir = try temp()
+        let journal = try Renamer(journalFolder: journalDir).apply(operations)
+        #expect(FileManager.default.fileExists(atPath: renamed.appendingPathComponent("Season 1/Doctor.Who.2005.S01E02.mkv").path))
+        #expect(FileManager.default.fileExists(atPath: renamed.appendingPathComponent("Season 1/Old.S01E01.mkv").path))
+        #expect(!FileManager.default.fileExists(atPath: series.path))
+        // Same series again: nothing more to rename.
+        let again = LibraryPlacer(seriesRoots: [a], movieRoot: nil)
+            .placeEpisode(file: file, name: "x", series: "Doctor Who", year: 2005, tvdbID: 78804, season: 1)
+        #expect(again.folderRenames.isEmpty)
+        try Renamer(journalFolder: journalDir).undo(journal)
+        #expect(FileManager.default.fileExists(atPath: series.appendingPathComponent("Staffel 1/Old.S01E01.mkv").path))
+        #expect(FileManager.default.fileExists(atPath: file.path))
+
+        // Both spellings already there: never merged.
+        try mkdir(series.appendingPathComponent("Season 2"))
+        try mkdir(series.appendingPathComponent("Staffel 2"))
+        let both = LibraryPlacer(seriesRoots: [a], movieRoot: nil)
+            .placeEpisode(file: file, name: "x", series: "Doctor Who", year: 2005, tvdbID: 78804, season: 2)
+        #expect(both.problem == nil && both.folderRenames.map(\.source.lastPathComponent) == ["Doctor Who (2005)"])
+        try mkdir(renamed)
+        let taken = LibraryPlacer(seriesRoots: [a], movieRoot: nil)
+            .placeEpisode(file: file, name: "x", series: "Doctor Who", year: 2005, tvdbID: 78804, season: 1)
+        // The folder with the ID wins; the old one is left for Rename Library, nothing is merged.
+        #expect(taken.problem == nil && taken.folderRenames.isEmpty && taken.folder.path.hasPrefix(renamed.path + "/"))
+    }
+
     @Test func newSeriesGetsFolderAndSeason() throws {
         let a = try temp(), inbox = try temp()
         let file = inbox.appendingPathComponent("t00.mkv")
         try touch(file)
         let placer = LibraryPlacer(seriesRoots: [a], movieRoot: nil, newSeriesRoot: a)
         let p = placer.placeEpisode(file: file, name: "Show.S01E01", series: "Show", year: 2020, tvdbID: 1, season: 1)
-        let target = a.appendingPathComponent("Show (2020)/Season 1")
+        let target = a.appendingPathComponent("Show (2020) [tvdbid-1]/Season 1")
         #expect(p.folder == target)
         #expect(p.operations.first?.destination == target.appendingPathComponent("Show.S01E01.mkv"))
-        #expect(p.newFolders.map(\.lastPathComponent) == ["Show (2020)", "Season 1"])
+        #expect(p.newFolders.map(\.lastPathComponent) == ["Show (2020) [tvdbid-1]", "Season 1"])
         #expect(p.problem == nil)
     }
 

@@ -1298,7 +1298,9 @@ final class ScanModel {
         if let root = roots.first(where: { path.hasPrefix($0 + "/") }) {
             path = URL(fileURLWithPath: root).lastPathComponent + String(path.dropFirst(root.count))
         }
+        let renamed = placement.folderRenames.map { "\($0.source.lastPathComponent) → \($0.destination.lastPathComponent)" }
         return path + (placement.newFolders.isEmpty ? "" : " (new)")
+            + (renamed.isEmpty ? "" : " (renames " + renamed.joined(separator: ", ") + ")")
     }
 
     func destinationIsProblem(for item: ScanItem) -> Bool {
@@ -1314,6 +1316,8 @@ final class ScanModel {
             let placements = items.filter(isIncluded).compactMap(placement(for:))
             let created = Set(placements.compactMap { $0.newFolders.first?.lastPathComponent })
             if !created.isEmpty { lines.append("New folders: " + created.sorted().prefix(5).joined(separator: ", ")) }
+            let renamed = Self.folderRenames(placements).map { "\($0.source.lastPathComponent) → \($0.destination.lastPathComponent)" }
+            if !renamed.isEmpty { lines.append("Renamed folders: " + renamed.prefix(5).joined(separator: ", ")) }
             let volumes = Renamer.bytesToCopy(operations)
             if volumes.isEmpty {
                 lines.append("Files stay on their volume and are moved instantly.")
@@ -1347,7 +1351,23 @@ final class ScanModel {
 
     var plannedOperations: [RenameOperation] {
         guard benchmark == nil else { return [] } // files of the library sample are never renamed
-        return items.filter(isIncluded).flatMap(operations(for:))
+        let included = items.filter(isIncluded)
+        let folders = settingsRef?.moveToLibrary == true ? Self.folderRenames(included.compactMap(placement(for:))) : []
+        return folders + included.flatMap(operations(for:))
+    }
+
+    /// Series and season folders renamed before files move in: each once, deepest first, so a season folder
+    /// is renamed while its series folder still has the old name.
+    static func folderRenames(_ placements: [Placement]) -> [RenameOperation] {
+        var result: [RenameOperation] = []
+        for operation in placements.flatMap(\.folderRenames)
+        where !result.contains(where: { $0.source == operation.source && $0.destination == operation.destination }) {
+            result.append(operation)
+        }
+        return result.enumerated().sorted {
+            let (a, b) = ($0.element.source.pathComponents.count, $1.element.source.pathComponents.count)
+            return a != b ? a > b : $0.offset < $1.offset
+        }.map(\.element)
     }
 
     var problems: [RenameProblem] {

@@ -10,17 +10,20 @@ public struct ParsedMovieName: Equatable, Sendable {
     /// Scene token, e.g. "BluRay", "UHD.BluRay", "DVD", "WEB-DL"; nil when the name does not say.
     public var source: String?
     public var remux = false
+    /// The name marks an encode (DVDRip, BDRip, x264, XviD…), not the untouched disc stream.
+    public var encoded = false
     /// Release group at the end of a scene name ("SPARKS" in "...x264-SPARKS"), without the dash.
     public var group: String?
 
     public init(title: String = "", year: Int? = nil, tmdbID: Int? = nil, edition: String? = nil,
-                source: String? = nil, remux: Bool = false, group: String? = nil) {
+                source: String? = nil, remux: Bool = false, encoded: Bool = false, group: String? = nil) {
         self.title = title
         self.year = year
         self.tmdbID = tmdbID
         self.edition = edition
         self.source = source
         self.remux = remux
+        self.encoded = encoded
         self.group = group
     }
 }
@@ -112,7 +115,26 @@ public enum MovieNameParser {
             result.edition = free.isEmpty ? Edition.detect(in: afterText) : free
         }
         (result.source, result.remux) = source(in: afterText)
+        result.encoded = isEncode(afterText)
         return result
+    }
+
+    static func isEncode(_ text: String) -> Bool {
+        text.range(of: #"\b(dvd|bd|br)rip\b|\bx26[45]\b|\bxvid\b|\bdivx\b"#,
+                   options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    static let discSources: Set<String> = ["DVD", "BluRay", "UHD.BluRay", "HD.DVD"]
+
+    /// REMUX for a library file. Without a choice by hand: what the old name says, and also for the user's
+    /// own rips (no group or the own tag) from a disc whose name marks no encode, because the rip flow
+    /// always names those REMUX. Someone else's release keeps what its name says.
+    public static func remux(override: Bool?, source: String?, parsed remux: Bool, encoded: Bool,
+                             group: String?, builder: SceneNameBuilder) -> Bool {
+        if let override { return override }
+        guard let source else { return true }
+        let own = group.map { LibraryRenamer.isOwnTag($0, builder: builder) } ?? true
+        return remux || (own && !encoded && discSources.contains(source))
     }
 
     /// Combines what the file name and its folder say. The file name wins, the folder fills gaps.
@@ -129,6 +151,7 @@ public enum MovieNameParser {
         if result.source == nil {
             result.source = other.source
             result.remux = result.remux || other.remux
+            result.encoded = result.encoded || other.encoded
         }
         if result.group == nil { result.group = other.group }
         return result
@@ -254,7 +277,10 @@ public struct LibraryMovie: Identifiable, Sendable, Equatable {
 
     /// Source for the new name, nil when it has to be guessed from the resolution.
     public var effectiveSource: String? { sourceOverride ?? parsed.source }
-    public var effectiveRemux: Bool { remuxOverride ?? (effectiveSource == nil ? true : parsed.remux) }
+    public func effectiveRemux(_ builder: SceneNameBuilder) -> Bool {
+        MovieNameParser.remux(override: remuxOverride, source: effectiveSource, parsed: parsed.remux,
+                              encoded: parsed.encoded, group: parsed.group, builder: builder)
+    }
     public var effectiveEdition: String? {
         guard let editionOverride else { return parsed.edition }
         return editionOverride.isEmpty ? nil : editionOverride
@@ -455,7 +481,7 @@ public enum LibraryRenamer {
                             builder: SceneNameBuilder) -> (name: String, assumptions: [String]) {
         var quality = Quality(info)
         var assumptions: [String] = []
-        let remux = movie.effectiveRemux
+        let remux = movie.effectiveRemux(builder)
         if let source = movie.effectiveSource {
             quality.source = source
         } else {

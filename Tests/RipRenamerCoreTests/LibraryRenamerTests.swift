@@ -10,7 +10,7 @@ import Testing
 
     @Test func foreignSceneName() {
         let p = MovieNameParser.parse("The.Matrix.1999.German.DL.1080p.BluRay.x264-SPARKS")
-        #expect(p == ParsedMovieName(title: "The Matrix", year: 1999, source: "BluRay", group: "SPARKS"))
+        #expect(p == ParsedMovieName(title: "The Matrix", year: 1999, source: "BluRay", encoded: true, group: "SPARKS"))
     }
 
     @Test func codecDashesAreNoGroup() {
@@ -72,7 +72,7 @@ import Testing
         #expect(p == ParsedMovieName(title: "The Matrix", year: 1999, tmdbID: 603))
         let q = MovieNameParser.parse(file: "The.Matrix.1999.German.DL.1080p.BluRay.x264-SPARKS",
                                       folder: "The Matrix (1999) [tmdbid-603]")
-        #expect(q == ParsedMovieName(title: "The Matrix", year: 1999, tmdbID: 603, source: "BluRay", group: "SPARKS"))
+        #expect(q == ParsedMovieName(title: "The Matrix", year: 1999, tmdbID: 603, source: "BluRay", encoded: true, group: "SPARKS"))
     }
 }
 
@@ -393,6 +393,23 @@ import Testing
         let guessed = LibraryRenamer.plan([movie], builder: builder)[0]
         #expect(guessed.newFileName == "Death.Proof.2007.German.DL.1080p.BluRay.AVC.DTS-HD.MA.5.1-boe.mkv")
         #expect(guessed.status == .check)
+    }
+
+    /// Own untouched disc rips get REMUX like the rip flow's names; encodes and other groups keep their name.
+    @Test func ownDiscRipsAreRemux() {
+        let builder = SceneNameBuilder()
+        func remux(_ name: String) -> Bool {
+            let p = MovieNameParser.parse(name)
+            return MovieNameParser.remux(override: nil, source: p.source, parsed: p.remux, encoded: p.encoded,
+                                         group: p.group, builder: builder)
+        }
+        #expect(remux("Scrubs.S01E01.German.576p.DVD.MPEG2.AC3.2.0-boe"))
+        #expect(remux("Scrubs.2001.German.576p.DVD.MPEG2.AC3.2.0"))
+        #expect(!remux("Movie.2010.720p.BluRay.x264-GRP"))
+        #expect(!remux("Movie.2010.1080p.BluRay.AVC-GRP"))
+        #expect(!remux("Movie.2021.UHD.2160p.WEB-DL"))
+        #expect(!remux("Scrubs.2001.German.DVDRip.XviD-boe"))
+        #expect(remux("Movie.2010.1080p.BluRay.REMUX.AVC-GRP"))
     }
 
     @Test func ownEditionsAndSourcesAreReadBack() {
