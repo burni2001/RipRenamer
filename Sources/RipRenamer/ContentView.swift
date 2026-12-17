@@ -375,9 +375,9 @@ struct ContentView: View {
             }
             .help("Show or hide the details panel")
         }
-        // Palette only: wider gaps than the standard 8 pt space.
-        extraSpace("space.wide", title: "Wide Space", width: 16)
-        extraSpace("space.extraWide", title: "Extra Wide Space", width: 32)
+        // Palette only: wider gaps than the standard space. Toolbar items are at least 36 pt wide.
+        extraSpace("space.wide", title: "Wide Space", width: 36)
+        extraSpace("space.extraWide", title: "Extra Wide Space", width: 72)
     }
 
     /// Empty, fixed-width toolbar item that is hidden by default and offered in Customize Toolbar.
@@ -409,20 +409,55 @@ struct ContentView: View {
     }
 }
 
-/// Invisible gap; the title names it in the Customize Toolbar palette.
+/// Empty, fixed-width toolbar gap; the title names it in the Customize Toolbar palette.
+/// The palette shows a rendered copy of the item, in which no AppKit view exists, so the
+/// placeholder box is drawn until the view is placed in a real window.
 struct ToolbarGap: View {
     let title: String
     let width: CGFloat
+    @State private var inWindow = false
 
     var body: some View {
         Label {
             Text(title)
         } icon: {
-            Color.clear.frame(width: width, height: 16)
+            ZStack {
+                if !inWindow {
+                    Rectangle().strokeBorder(Color.secondary, lineWidth: 1)
+                }
+                WindowProbe { inWindow = $0 }
+            }
+            .frame(width: width, height: 28)
         }
         .labelStyle(.iconOnly)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// Reports whether its view is in a window.
+private struct WindowProbe: NSViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> ProbeView { ProbeView(onChange: onChange) }
+    func updateNSView(_ view: ProbeView, context: Context) { view.onChange = onChange }
+
+    final class ProbeView: NSView {
+        var onChange: (Bool) -> Void
+
+        init(onChange: @escaping (Bool) -> Void) {
+            self.onChange = onChange
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let inWindow = window != nil
+            DispatchQueue.main.async { [weak self] in self?.onChange(inWindow) }
+        }
     }
 }
 
