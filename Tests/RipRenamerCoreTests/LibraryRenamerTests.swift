@@ -352,6 +352,43 @@ import Testing
         #expect(Set(operations.map(\.destination.lastPathComponent)) == ["New.mkv", "New-thumb.jpg", "New.jpg"])
     }
 
+    @Test func sourceAndEditionByHand() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let video = makeFile("Death Proof (2007)/Death Proof (2007).mkv")
+        var movie = recognized(LibraryMovie(video: video, folder: video.deletingLastPathComponent(),
+                                            parsed: MovieNameParser.parse(file: "Death Proof (2007)", folder: "Death Proof (2007)")),
+                               candidate: MovieCandidate(id: 1991, title: "Death Proof", year: 2007, score: 1))
+        // Guessed source: check, not preselected.
+        #expect(LibraryRenamer.plan([movie], builder: builder)[0].status == .check)
+
+        movie.sourceOverride = "HD.DVD"
+        movie.remuxOverride = false
+        movie.editionOverride = SceneNameBuilder.sceneTitle("Grindhouse, 35mm Scan")
+        let planned = LibraryRenamer.plan([movie], builder: builder)[0]
+        #expect(planned.newFileName == "Death.Proof.2007.Grindhouse.35mm.Scan.German.DL.1080p.HD.DVD.AVC.DTS-HD.MA.5.1-boe.mkv")
+        #expect(planned.status == .rename && planned.willRename)
+
+        // Special characters become scene words; "" removes the edition.
+        #expect(SceneNameBuilder.sceneTitle("Director's Cut & Uncut / Rémastered") == "Directors.Cut.and.Uncut.Remastered")
+        movie.editionOverride = ""
+        #expect(LibraryRenamer.plan([movie], builder: builder)[0].newFileName
+                == "Death.Proof.2007.German.DL.1080p.HD.DVD.AVC.DTS-HD.MA.5.1-boe.mkv")
+        // Only REMUX set by hand: the source is still guessed.
+        movie.sourceOverride = nil
+        movie.remuxOverride = false
+        let guessed = LibraryRenamer.plan([movie], builder: builder)[0]
+        #expect(guessed.newFileName == "Death.Proof.2007.German.DL.1080p.BluRay.AVC.DTS-HD.MA.5.1-boe.mkv")
+        #expect(guessed.status == .check)
+    }
+
+    @Test func ownEditionsAndSourcesAreReadBack() {
+        let a = MovieNameParser.parse("Death.Proof.2007.Grindhouse.35mm.Scan.German.DL.1080p.HD.DVD.AVC.DTS-HD.MA.5.1-boe")
+        #expect(a == ParsedMovieName(title: "Death Proof", year: 2007, edition: "Grindhouse.35mm.Scan", source: "HD.DVD", group: "boe"))
+        #expect(MovieNameParser.parse("Star.Wars.1977.German.576p.LaserDisc.MPEG2-boe").source == "LaserDisc")
+        #expect(MovieNameParser.parse("Movie.1985.German.VHS.MPEG2-boe").source == "VHS")
+        #expect(MovieNameParser.parse("Movie.1985.Special.Edition.German.1080p.BluRay.REMUX-boe").edition == "Special.Edition")
+    }
+
     @Test func reportListsRows() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let video = makeFile("The Matrix (1999)/The Matrix (1999).mkv")

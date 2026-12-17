@@ -21,6 +21,15 @@ final class LibraryModel {
     /// Movies still waiting for ffprobe and TMDB.
     var pending = Set<URL>()
 
+    /// Source, REMUX and edition set by hand, by video path. They survive a rescan.
+    struct Manual: Equatable {
+        var source: String?
+        var remux: Bool?
+        var edition: String?
+    }
+    @ObservationIgnored private var manual: [String: Manual] = [:]
+    static let recentEditionsKey = "recentEditionTags"
+
     @ObservationIgnored let renamer = Renamer(journalFolder: Renamer.defaultJournalFolder())
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Called after a rename or undo, so the main window can update its own Undo button.
@@ -91,7 +100,15 @@ final class LibraryModel {
         defer { isWorking = false }
         selection = []
         let found = await Task.detached { LibraryRenamer.discover(root: root) }.value
-        movies = found
+        movies = found.map { movie in
+            var movie = movie
+            if let set = manual[movie.video.path] {
+                movie.sourceOverride = set.source
+                movie.remuxOverride = set.remux
+                movie.editionOverride = set.edition
+            }
+            return movie
+        }
         pending = Set(found.map(\.id))
         defer { pending = [] }
         replan(settings: settings)
@@ -101,7 +118,8 @@ final class LibraryModel {
         for movie in found {
             if Task.isCancelled { break }
             do {
-                let done = try await LibraryRenamer.recognize(movie, probe: probe, database: database)
+                guard let current = movies.first(where: { $0.id == movie.id }) else { continue }
+                let done = try await LibraryRenamer.recognize(current, probe: probe, database: database)
                 // Only this row is planned now; the check against the other rows runs once at the end.
                 if let index = movies.firstIndex(where: { $0.id == done.id }) {
                     movies[index] = LibraryRenamer.planOne(done, builder: builder(settings))
@@ -159,6 +177,43 @@ final class LibraryModel {
             errorMessage = "TMDB ID \(id): \(error.localizedDescription)"
         }
     }
+
+    // MARK: - Source and edition by hand
+
+    private func update(_ ids: Set<URL>, settings: AppSettings, _ change: (inout LibraryMovie) -> Void) {
+        for index in movies.indices where ids.contains(movies[index].id) {
+            change(&movies[index])
+            let movie = movies[index]
+            manual[movie.video.path] = Manual(source: movie.sourceOverride, remux: movie.remuxOverride,
+                                              edition: movie.editionOverride)
+        }
+        replan(settings: settings)
+    }
+
+    /// nil goes back to the source from the old name, REMUX included.
+    func setSource(_ source: String?, for ids: Set<URL>, settings: AppSettings) {
+        update(ids, settings: settings) {
+            $0.sourceOverride = source.map(SceneNameBuilder.sceneTitle).flatMap { $0.isEmpty ? nil : $0 }
+            if source == nil { $0.remuxOverride = nil }
+        }
+    }
+
+    func setRemux(_ remux: Bool, for ids: Set<URL>, settings: AppSettings) {
+        update(ids, settings: settings) { $0.remuxOverride = remux }
+    }
+
+    /// Free text like "Grindhouse, 35mm Scan"; empty removes the edition, nil goes back to the old name's.
+    func setEdition(_ text: String?, for ids: Set<URL>, settings: AppSettings) {
+        let edition = text.map(SceneNameBuilder.sceneTitle)
+        update(ids, settings: settings) { $0.editionOverride = edition }
+        if let text = text?.trimmingCharacters(in: .whitespaces), !text.isEmpty {
+            var recent = recentEditions.filter { $0.caseInsensitiveCompare(text) != .orderedSame }
+            recent.insert(text, at: 0)
+            UserDefaults.standard.set(Array(recent.prefix(10)), forKey: Self.recentEditionsKey)
+        }
+    }
+
+    var recentEditions: [String] { UserDefaults.standard.stringArray(forKey: Self.recentEditionsKey) ?? [] }
 
     // MARK: - Rename and undo
 

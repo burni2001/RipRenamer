@@ -104,7 +104,12 @@ public enum MovieNameParser {
         if let plexEdition, !plexEdition.isEmpty {
             result.edition = Edition.detect(in: plexEdition) ?? SceneNameBuilder.sceneTitle(plexEdition)
         } else {
-            result.edition = Edition.detect(in: afterText)
+            // Any words between the year and the quality part are the edition, also own ones
+            // like "Grindhouse" or "35mm.Scan"; known edition words elsewhere count too.
+            let words = after.prefix { !qualityWords.contains($0.lowercased()) && !resolution($0) }
+                .filter { $0 != "-" }
+            let free = SceneNameBuilder.sceneTitle(words.joined(separator: " "))
+            result.edition = free.isEmpty ? Edition.detect(in: afterText) : free
         }
         (result.source, result.remux) = source(in: afterText)
         return result
@@ -169,11 +174,14 @@ public enum MovieNameParser {
         if has(#"\bblu-?ray\b|\bbd(rip|remux|25|50|66|100)?\b|\bbrrip\b|\bbdmv\b"#) {
             return (uhd ? "UHD.BluRay" : "BluRay", remux)
         }
+        if has(#"\bhd[ -]?dvd\b"#) { return ("HD.DVD", remux) }
         if has(#"\bdvd(rip|r|5|9)?\b"#) { return ("DVD", remux) }
         if has(#"\bweb-?dl\b"#) { return ("WEB-DL", remux) }
         if has(#"\bwebrip\b"#) { return ("WEBRip", remux) }
         if has(#"\bweb\b"#) { return ("WEB", remux) }
         if has(#"\bhdtv\b"#) { return ("HDTV", remux) }
+        if has(#"\bvhs(rip)?\b"#) { return ("VHS", remux) }
+        if has(#"\blaser-?disc\b"#) { return ("LaserDisc", remux) }
         if remux { return (uhd ? "UHD.BluRay" : "BluRay", true) }
         return (nil, false)
     }
@@ -218,6 +226,12 @@ public struct LibraryMovie: Identifiable, Sendable, Equatable {
     /// What recognition found out, e.g. "No TMDB match".
     public var notes: [String] = []
     public var skipped = false
+    /// Source set by the user (scene form, e.g. "HD.DVD"); nil uses the one from the old name.
+    public var sourceOverride: String?
+    /// REMUX set by the user; nil uses the old name (or REMUX when the source had to be guessed).
+    public var remuxOverride: Bool?
+    /// Edition set by the user (scene form); "" removes it, nil keeps the one from the old name.
+    public var editionOverride: String?
     /// The user's checkmark; nil means the default (only sure renames are checked).
     public var include: Bool?
 
@@ -237,6 +251,14 @@ public struct LibraryMovie: Identifiable, Sendable, Equatable {
     }
 
     public var selected: MovieCandidate? { candidates.first { $0.id == selectedID } }
+
+    /// Source for the new name, nil when it has to be guessed from the resolution.
+    public var effectiveSource: String? { sourceOverride ?? parsed.source }
+    public var effectiveRemux: Bool { remuxOverride ?? (effectiveSource == nil ? true : parsed.remux) }
+    public var effectiveEdition: String? {
+        guard let editionOverride else { return parsed.edition }
+        return editionOverride.isEmpty ? nil : editionOverride
+    }
 
     /// Whether Rename includes this movie.
     public var willRename: Bool {
@@ -433,13 +455,12 @@ public enum LibraryRenamer {
                             builder: SceneNameBuilder) -> (name: String, assumptions: [String]) {
         var quality = Quality(info)
         var assumptions: [String] = []
-        var remux = movie.parsed.remux
-        if let source = movie.parsed.source {
+        let remux = movie.effectiveRemux
+        if let source = movie.effectiveSource {
             quality.source = source
         } else {
             // Nothing in the old name: own rips are disc remuxes, the resolution tells DVD from Blu-ray.
-            remux = true
-            assumptions.append("Source not in the old name: assumed \(quality.source) REMUX")
+            assumptions.append("Source not in the old name: assumed \(quality.source)" + (remux ? " REMUX" : ""))
         }
         var builder = builder
         if !remux { builder.remuxToken = "" }
@@ -449,7 +470,7 @@ public enum LibraryRenamer {
             builder.options.releaseTag = true
         }
         let name = builder.movieName(title: candidate.title, year: candidate.year,
-                                     edition: movie.parsed.edition, quality: quality)
+                                     edition: movie.effectiveEdition, quality: quality)
         return (name, assumptions)
     }
 
@@ -590,6 +611,10 @@ public enum LibraryRenamer {
                          + (p.edition.map { ", edition \($0)" } ?? "") + (p.source.map { ", \($0)" } ?? "")
                          + (p.remux ? ", REMUX" : "") + (p.group.map { ", group \($0)" } ?? "")
                          + (p.tmdbID.map { ", tmdbid \($0)" } ?? ""))
+            let manual = [movie.sourceOverride.map { "source \($0)" },
+                          movie.remuxOverride.map { $0 ? "REMUX" : "no REMUX" },
+                          movie.editionOverride.map { $0.isEmpty ? "no edition" : "edition \($0)" }].compactMap { $0 }
+            if !manual.isEmpty { lines.append("    set by hand: " + manual.joined(separator: ", ")) }
             for problem in movie.problems { lines.append("    note: \(problem)") }
         }
         return lines.joined(separator: "\n")

@@ -134,10 +134,80 @@ struct LibraryView: View {
             Button("Enter TMDB ID…") { askForTMDBID(for: id) }
             Divider()
         }
+        let chosen = model.movies.filter { ids.contains($0.id) }
+        Menu("Source") {
+            ForEach(Self.sources, id: \.self) { source in
+                Toggle(source.replacingOccurrences(of: ".", with: " "), isOn: Binding(
+                    get: { !chosen.isEmpty && chosen.allSatisfy { $0.effectiveSource == source } },
+                    set: { _ in model.setSource(source, for: ids, settings: settings) }))
+            }
+            Button("Custom…") { askForSource(ids, current: chosen.first?.effectiveSource) }
+            Divider()
+            Toggle("REMUX", isOn: Binding(
+                get: { !chosen.isEmpty && chosen.allSatisfy(\.effectiveRemux) },
+                set: { model.setRemux($0, for: ids, settings: settings) }))
+            Divider()
+            Button("Automatic (from Old Name)") { model.setSource(nil, for: ids, settings: settings) }
+        }
+        .disabled(chosen.isEmpty)
+        Menu("Edition") {
+            Button("Edit…") { askForEdition(ids, current: chosen.first?.effectiveEdition) }
+            let recent = model.recentEditions
+            if !recent.isEmpty {
+                Divider()
+                ForEach(recent, id: \.self) { text in
+                    Button(text) { model.setEdition(text, for: ids, settings: settings) }
+                }
+            }
+            Divider()
+            Button("Remove Edition") { model.setEdition("", for: ids, settings: settings) }
+            Button("Automatic (from Old Name)") { model.setEdition(nil, for: ids, settings: settings) }
+        }
+        .disabled(chosen.isEmpty)
+        Divider()
         let allSkipped = !ids.isEmpty && model.movies.filter { ids.contains($0.id) }.allSatisfy(\.skipped)
         Button(allSkipped ? "Don't Skip" : "Skip") { model.setSkipped(!allSkipped, for: ids, settings: settings) }
         Divider()
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(ids)) }
+    }
+
+    static let sources = ["BluRay", "UHD.BluRay", "DVD", "HD.DVD", "WEB-DL", "WEBRip", "HDTV", "VHS", "LaserDisc"]
+
+    /// Text prompt with an optional list to pick from; nil when cancelled.
+    private func ask(_ title: String, info: String, value: String, choices: [String] = []) -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = info
+        let field: NSTextField
+        if choices.isEmpty {
+            field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        } else {
+            let combo = NSComboBox(frame: NSRect(x: 0, y: 0, width: 260, height: 26))
+            combo.addItems(withObjectValues: choices)
+            combo.completes = true
+            field = combo
+        }
+        field.stringValue = value
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+    }
+
+    private func askForSource(_ ids: Set<URL>, current: String?) {
+        guard let text = ask("Custom Source", info: "For example HD DVD, VHS or LaserDisc. Spaces become dots in the name.",
+                             value: current?.replacingOccurrences(of: ".", with: " ") ?? ""),
+              !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        model.setSource(text, for: ids, settings: settings)
+    }
+
+    private func askForEdition(_ ids: Set<URL>, current: String?) {
+        guard let text = ask("Edition", info: "Words after the year, e.g. Grindhouse, Special Edition or 35mm Scan. "
+                             + "Several are fine. Leave empty to remove the edition.",
+                             value: current?.replacingOccurrences(of: ".", with: " ") ?? "",
+                             choices: model.recentEditions) else { return }
+        model.setEdition(text, for: ids, settings: settings)
     }
 
     private func askForTMDBID(for id: URL) {
