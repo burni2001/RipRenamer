@@ -60,7 +60,7 @@ struct SeriesChoiceSheet: View {
     }
 }
 
-private struct CandidateRow: View {
+struct CandidateRow: View {
     let candidate: SeriesCandidate
     let inLibrary: Bool
 

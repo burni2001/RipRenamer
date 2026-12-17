@@ -8,8 +8,15 @@ import RipRenamerCore
 final class LibraryModel {
     static let shared = LibraryModel()
 
+    enum Mode { case movies, series }
+
     var root: URL?
+    var mode = Mode.movies
     var movies: [LibraryMovie] = []
+    var series: [LibrarySeries] = []
+    var entries: [LibraryEntry] = []
+    /// Series folders whose TheTVDB match is ambiguous, waiting for the user's choice.
+    var pendingSeriesChoices: [URL] = []
     var selection = Set<URL>()
     var showChangesOnly = true
     var isWorking = false
@@ -39,8 +46,19 @@ final class LibraryModel {
         showChangesOnly ? movies.filter { $0.status != .unchanged } : movies
     }
 
-    var operations: [RenameOperation] { LibraryRenamer.operations(movies) }
-    var folderCount: Int { movies.filter(\.willRename).compactMap(\.folderOperation).count }
+    var visibleEntries: [LibraryEntry] {
+        showChangesOnly ? entries.filter { $0.status != .unchanged } : entries
+    }
+
+    var isEmpty: Bool { mode == .movies ? movies.isEmpty : entries.isEmpty }
+
+    var operations: [RenameOperation] {
+        mode == .movies ? LibraryRenamer.operations(movies) : LibrarySeriesRenamer.operations(entries)
+    }
+    var folderCount: Int {
+        mode == .movies ? movies.filter(\.willRename).compactMap(\.folderOperation).count
+                        : entries.filter { $0.willRename && $0.kind != .episode && !$0.operations.isEmpty }.count
+    }
     var fileCount: Int { operations.count - folderCount }
 
     var canUndo: Bool {
@@ -58,7 +76,7 @@ final class LibraryModel {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
-        panel.message = "Choose your movie library folder, or a single movie folder."
+        panel.message = "Choose a movie or series library folder, one movie, one series or one season."
         if let root { panel.directoryURL = root } else if let first = settings.movieFolders.first {
             panel.directoryURL = URL(fileURLWithPath: first)
         }
@@ -88,10 +106,6 @@ final class LibraryModel {
     private func scan(settings: AppSettings) async {
         guard let root else { return }
         errorMessage = nil
-        guard !settings.tmdbKey.isEmpty else {
-            errorMessage = TMDBError.missingKey.localizedDescription
-            return
-        }
         guard let ffprobe = FFProbe.locate(override: settings.ffprobePath) else {
             errorMessage = "ffprobe was not found. Set its path in Settings."
             return
@@ -99,6 +113,20 @@ final class LibraryModel {
         isWorking = true
         defer { isWorking = false }
         selection = []
+        mode = await Task.detached { Self.looksLikeSeries(root, settings: settings.seriesFolders, movies: settings.movieFolders) }.value
+            ? .series : .movies
+        movies = []
+        entries = []
+        series = []
+        pendingSeriesChoices = []
+        if mode == .series {
+            await scanSeries(root: root, settings: settings, ffprobe: ffprobe)
+            return
+        }
+        guard !settings.tmdbKey.isEmpty else {
+            errorMessage = TMDBError.missingKey.localizedDescription
+            return
+        }
         let found = await Task.detached { LibraryRenamer.discover(root: root) }.value
         movies = found.map { movie in
             var movie = movie
@@ -135,19 +163,186 @@ final class LibraryModel {
         if found.isEmpty { infoMessage = "No movies found in \(root.lastPathComponent)." }
     }
 
+    /// Series when the folder lies in a series root from Settings, movies when in a movie root;
+    /// otherwise when most videos below it carry an episode code.
+    nonisolated static func looksLikeSeries(_ root: URL, settings seriesRoots: [String], movies movieRoots: [String]) -> Bool {
+        let path = root.standardizedFileURL.path
+        func inside(_ roots: [String]) -> Bool {
+            roots.contains { base in
+                let base = URL(fileURLWithPath: base).standardizedFileURL.path
+                return path == base || path.hasPrefix(base + "/")
+            }
+        }
+        if inside(seriesRoots) { return true }
+        if inside(movieRoots) { return false }
+        return LibrarySeriesRenamer.episodeShare(below: root) >= 0.5
+    }
+
+    // MARK: - Series
+
+    private func scanSeries(root: URL, settings: AppSettings, ffprobe: FFProbe) async {
+        guard !settings.tvdbKey.isEmpty else {
+            errorMessage = TVDBError.missingKey.localizedDescription
+            return
+        }
+        let roots = (settings.seriesFolders + settings.movieFolders).map { URL(fileURLWithPath: $0) }
+        let found = await Task.detached { LibrarySeriesRenamer.discover(root: root, protected: roots) }.value
+        series = found.series
+        entries = found.entries.map { entry in
+            var entry = entry
+            if let set = manual[entry.url.path] {
+                entry.sourceOverride = set.source
+                entry.remuxOverride = set.remux
+            }
+            return entry
+        }
+        pending = Set(entries.filter { $0.kind == .episode }.map(\.id))
+        defer { pending = [] }
+        replan(settings: settings)
+        progress = (0, pending.count)
+        let database = TVDBClient(apiKey: settings.tvdbKey)
+        for show in found.series {
+            if Task.isCancelled { break }
+            // Read the files first: the audio decides the language of the episode titles.
+            for index in entries.indices where entries[index].kind == .episode
+                && LibraryRenamer.key(entries[index].seriesFolder) == LibraryRenamer.key(show.folder) {
+                if Task.isCancelled { break }
+                entries[index].info = try? await ffprobe.probe(entries[index].url)
+                pending.remove(entries[index].id)
+                progress.done += 1
+            }
+            do {
+                let recognized = try await LibrarySeriesRenamer.recognize(
+                    show, rememberedID: settings.seriesChoices[show.name.lowercased()], database: database)
+                setSeries(recognized)
+                if recognized.selected != nil {
+                    if recognized.confidence < Classifier.askThreshold, recognized.candidates.count > 1 {
+                        pendingSeriesChoices.append(recognized.folder)
+                    }
+                    await loadEpisodes(for: recognized.folder, settings: settings, database: database)
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+                break
+            }
+            // Only this series' rows now; the check against all other rows runs once at the end.
+            let current = series.first { $0.id == show.id }
+            let builder = builder(settings)
+            for index in entries.indices
+            where LibraryRenamer.key(entries[index].seriesFolder) == LibraryRenamer.key(show.folder) {
+                entries[index] = LibrarySeriesRenamer.planOne(entries[index], series: current, builder: builder)
+            }
+        }
+        replan(settings: settings)
+        if found.series.isEmpty { infoMessage = "No series found in \(root.lastPathComponent)." }
+    }
+
+    private func setSeries(_ show: LibrarySeries) {
+        if let index = series.firstIndex(where: { $0.id == show.id }) { series[index] = show }
+    }
+
+    /// Episode lists per season, in the order the library follows.
+    private func loadEpisodes(for folder: URL, settings: AppSettings, database: SeriesDatabase) async {
+        guard var show = series.first(where: { $0.id == folder }), let candidate = show.selected else { return }
+        defer {
+            // The user may have picked another series meanwhile: only keep lists for the one still chosen.
+            if var current = series.first(where: { $0.id == folder }), current.selectedID == candidate.id {
+                current.episodes = show.episodes
+                current.orderNotes = show.orderNotes
+                current.unsureSeasons = show.unsureSeasons
+                current.notes += show.notes.filter { !current.notes.contains($0) }
+                setSeries(current)
+            }
+        }
+        let files = entries.filter { $0.kind == .episode && LibraryRenamer.key($0.seriesFolder) == LibraryRenamer.key(folder) }
+        let quality = files.compactMap(\.info).first.map(Quality.init)
+        let language = SeriesMatcher.language(for: quality)
+        show.episodes = [:]
+        show.orderNotes = [:]
+        show.unsureSeasons = []
+        do {
+            var aired = try await database.episodes(seriesID: candidate.id, order: .aired, language: language)
+            if settings.numberByTMDB, !settings.tmdbKey.isEmpty,
+               let tmdb = try? await TMDBClient(key: settings.tmdbKey).series(tvdbID: candidate.id, seasons: []),
+               !tmdb.episodes.isEmpty {
+                // Media servers with TMDB as episode source number episodes as TMDB does.
+                aired = tmdb.relabel(tmdb.applyRuntimes(to: aired))
+                for season in Set(aired.map(\.season)) {
+                    show.episodes[season] = aired.filter { $0.season == season }
+                    show.orderNotes[season] = "Numbered as on TMDB"
+                }
+            } else {
+                var dvd: [EpisodeInfo]?
+                let seasons = Set(files.compactMap(\.parsed.season))
+                for season in seasons.sorted() {
+                    let remembered = settings.seriesOrders["\(candidate.id)/S\(season)"]
+                    if dvd == nil, settings.episodeOrder != .aired, remembered != "default" {
+                        dvd = try? await database.episodes(seriesID: candidate.id, order: .dvd, language: language)
+                    }
+                    let chosen = LibrarySeriesRenamer.chooseOrder(
+                        season: season, files: files.map(\.parsed).filter { $0.season == season },
+                        setting: settings.episodeOrder, remembered: remembered, aired: aired, dvd: dvd)
+                    show.episodes[season] = chosen.episodes.filter { $0.season == season }
+                    if let note = chosen.note { show.orderNotes[season] = note }
+                    if chosen.unsure { show.unsureSeasons.insert(season) }
+                }
+            }
+        } catch {
+            show.notes.append("Episodes could not be loaded: \(error.localizedDescription)")
+        }
+    }
+
+    /// The user picked a series (from the choice sheet or by TheTVDB ID): remembered for this name.
+    func chooseSeries(_ candidate: SeriesCandidate, for folder: URL, settings: AppSettings, sure: Bool = true) async {
+        pendingSeriesChoices.removeAll { $0 == folder }
+        guard var show = series.first(where: { $0.id == folder }) else { return }
+        var candidate = candidate
+        candidate.score = 1
+        show.candidates.removeAll { $0.id == candidate.id }
+        show.candidates.insert(candidate, at: 0)
+        show.selectedID = candidate.id
+        show.confidence = sure ? 1 : 0.5
+        show.notes = sure ? [] : ["Name and year taken from the folder: TheTVDB ID \(candidate.id) is not among the search results"]
+        show.skipped = false
+        setSeries(show)
+        settings.seriesChoices[show.name.lowercased()] = candidate.id
+        // The scan may still be running for other series: leave its working state alone.
+        let wasWorking = isWorking
+        isWorking = true
+        await loadEpisodes(for: folder, settings: settings, database: TVDBClient(apiKey: settings.tvdbKey))
+        isWorking = wasWorking
+        replan(settings: settings)
+    }
+
+    func skipSeriesChoice(_ folder: URL, settings: AppSettings) {
+        pendingSeriesChoices.removeAll { $0 == folder }
+    }
+
+    /// Looks up a TheTVDB ID the user typed.
+    func useTVDBID(_ id: Int, for folder: URL, settings: AppSettings) async {
+        guard let show = series.first(where: { $0.id == folder }) else { return }
+        let known = show.candidates.first { $0.id == id }
+        await chooseSeries(known ?? SeriesCandidate(id: id, name: show.name, year: show.year, score: 0.5),
+                           for: folder, settings: settings, sure: known != nil)
+    }
+
     private func builder(_ settings: AppSettings) -> SceneNameBuilder {
         SceneNameBuilder(tag: settings.releaseTag, options: settings.sceneOptions)
     }
 
     func replan(settings: AppSettings) {
-        movies = LibraryRenamer.plan(movies, builder: builder(settings))
+        if mode == .movies {
+            movies = LibraryRenamer.plan(movies, builder: builder(settings))
+        } else {
+            entries = LibrarySeriesRenamer.plan(series: series, entries: entries, builder: builder(settings))
+        }
     }
 
     // MARK: - Row actions
 
     func setIncluded(_ value: Bool, for id: URL) {
-        guard let index = movies.firstIndex(where: { $0.id == id }) else { return }
-        movies[index].include = value
+        if let index = movies.firstIndex(where: { $0.id == id }) { movies[index].include = value }
+        if let index = entries.firstIndex(where: { $0.id == id }) { entries[index].include = value }
     }
 
     func setSkipped(_ value: Bool, for ids: Set<URL>, settings: AppSettings) {
@@ -155,7 +350,15 @@ final class LibraryModel {
             movies[index].skipped = value
             movies[index].include = nil
         }
+        for index in entries.indices where ids.contains(entries[index].id) {
+            entries[index].skipped = value
+            entries[index].include = nil
+        }
         replan(settings: settings)
+    }
+
+    func isSkipped(_ id: URL) -> Bool {
+        movies.first { $0.id == id }?.skipped ?? entries.first { $0.id == id }?.skipped ?? false
     }
 
     func choose(_ candidate: MovieCandidate, for id: URL, settings: AppSettings) {
@@ -180,26 +383,44 @@ final class LibraryModel {
 
     // MARK: - Source and edition by hand
 
-    private func update(_ ids: Set<URL>, settings: AppSettings, _ change: (inout LibraryMovie) -> Void) {
+    private func update(_ ids: Set<URL>, settings: AppSettings, _ change: (inout LibraryMovie) -> Void,
+                        episodes: ((inout LibraryEntry) -> Void)? = nil) {
         for index in movies.indices where ids.contains(movies[index].id) {
             change(&movies[index])
             let movie = movies[index]
             manual[movie.video.path] = Manual(source: movie.sourceOverride, remux: movie.remuxOverride,
                                               edition: movie.editionOverride)
         }
+        if let episodes {
+            for index in entries.indices where ids.contains(entries[index].id) && entries[index].kind == .episode {
+                episodes(&entries[index])
+                let entry = entries[index]
+                manual[entry.url.path] = Manual(source: entry.sourceOverride, remux: entry.remuxOverride)
+            }
+        }
         replan(settings: settings)
     }
 
     /// nil goes back to the source from the old name, REMUX included.
     func setSource(_ source: String?, for ids: Set<URL>, settings: AppSettings) {
-        update(ids, settings: settings) {
-            $0.sourceOverride = source.map(SceneNameBuilder.sceneTitle).flatMap { $0.isEmpty ? nil : $0 }
+        let value = source.map(SceneNameBuilder.sceneTitle).flatMap { $0.isEmpty ? nil : $0 }
+        update(ids, settings: settings, {
+            $0.sourceOverride = value
             if source == nil { $0.remuxOverride = nil }
-        }
+        }, episodes: {
+            $0.sourceOverride = value
+            if source == nil { $0.remuxOverride = nil }
+        })
     }
 
     func setRemux(_ remux: Bool, for ids: Set<URL>, settings: AppSettings) {
-        update(ids, settings: settings) { $0.remuxOverride = remux }
+        update(ids, settings: settings, { $0.remuxOverride = remux }, episodes: { $0.remuxOverride = remux })
+    }
+
+    /// Effective source and REMUX of the chosen rows, for the checkmarks in the menu.
+    func sources(of ids: Set<URL>) -> [(source: String?, remux: Bool)] {
+        movies.filter { ids.contains($0.id) }.map { ($0.effectiveSource, $0.effectiveRemux) }
+            + entries.filter { ids.contains($0.id) && $0.kind == .episode }.map { ($0.effectiveSource, $0.effectiveRemux) }
     }
 
     /// Free text like "Grindhouse, 35mm Scan"; empty removes the edition, nil goes back to the old name's.
@@ -272,11 +493,14 @@ final class LibraryModel {
 
     // MARK: - Report
 
-    func reportText() -> String { LibraryRenamer.report(movies, root: root) }
+    func reportText() -> String {
+        mode == .movies ? LibraryRenamer.report(movies, root: root)
+                        : LibrarySeriesRenamer.report(series: series, entries: entries, root: root)
+    }
 
     func copyReport() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(reportText(), forType: .string)
-        infoMessage = "Copied the preview of \(movies.count) movies."
+        infoMessage = "Copied the preview."
     }
 }

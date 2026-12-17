@@ -294,7 +294,7 @@ public enum LibraryRenamer {
     }
 
     /// Comparison key for paths: case-insensitive and Unicode-normalized, like APFS by default.
-    static func key(_ url: URL) -> String {
+    public static func key(_ url: URL) -> String {
         url.standardizedFileURL.path.precomposedStringWithCanonicalMapping.lowercased()
     }
 
@@ -620,7 +620,7 @@ public enum LibraryRenamer {
         return lines.joined(separator: "\n")
     }
 
-    static func relativePath(_ url: URL, to root: URL) -> String {
+    public static func relativePath(_ url: URL, to root: URL) -> String {
         let base = root.standardizedFileURL.path
         let path = url.standardizedFileURL.path
         guard path.hasPrefix(base + "/") else { return url.lastPathComponent }

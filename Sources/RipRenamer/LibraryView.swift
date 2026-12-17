@@ -27,7 +27,7 @@ struct LibraryView: View {
             if let message = model.infoMessage {
                 Banner(text: message, style: .info) { model.infoMessage = nil }
             }
-            table
+            if model.mode == .series { seriesTable } else { table }
             bottomBar
         }
         .toolbar { toolbar }
@@ -106,15 +106,81 @@ struct LibraryView: View {
             NSWorkspace.shared.activateFileViewerSelecting(Array(ids))
         }
         .overlay {
-            if model.movies.isEmpty && !model.isWorking {
+            if model.isEmpty && !model.isWorking {
                 ContentUnavailableView {
                     Label("No Library Folder", systemImage: "film.stack")
                 } description: {
-                    Text("Choose your movie library folder or a single movie folder. Nothing is renamed until you press Rename.")
+                    Text("Choose a movie or series library, one movie, one series or one season. Nothing is renamed until you press Rename.")
                 } actions: {
                     Button("Choose Folder…") { model.chooseFolder(settings: settings) }
                 }
             }
+        }
+    }
+
+    private var seriesTable: some View {
+        Table(model.visibleEntries, selection: $model.selection) {
+            TableColumn("") { (entry: LibraryEntry) in
+                Toggle("", isOn: Binding(get: { entry.willRename },
+                                         set: { model.setIncluded($0, for: entry.id) }))
+                    .labelsHidden()
+                    .disabled(![.rename, .check].contains(entry.status) || model.pending.contains(entry.id))
+            }
+            .width(24)
+            TableColumn("Status") { (entry: LibraryEntry) in
+                if model.pending.contains(entry.id) {
+                    Text("Looking up…").foregroundStyle(.secondary)
+                } else {
+                    StatusBadge(status: entry.status)
+                }
+            }
+            .width(min: 70, ideal: 80)
+            TableColumn("Current Name") { (entry: LibraryEntry) in
+                Label {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(entry.url.lastPathComponent)
+                        if entry.kind != .series {
+                            Text(LibraryRenamer.relativePath(entry.url.deletingLastPathComponent(),
+                                                              to: entry.seriesFolder.deletingLastPathComponent()) + "/")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                } icon: {
+                    Image(systemName: entry.kind == .episode ? "film" : (entry.kind == .season ? "folder" : "tv"))
+                        .foregroundStyle(.secondary)
+                }
+                .help(entry.url.path)
+            }
+            .width(min: 220, ideal: 360)
+            TableColumn("New Name") { (entry: LibraryEntry) in
+                Text(entry.newName ?? "–")
+                    .foregroundStyle(entry.newName == entry.url.lastPathComponent ? Color.secondary : Color.primary)
+                    .help(entry.newName ?? "")
+            }
+            .width(min: 200, ideal: 400)
+            TableColumn("Confidence") { (entry: LibraryEntry) in
+                if entry.kind != .season, entry.confidence > 0 {
+                    Text("\(Int((entry.confidence * 100).rounded())) %").monospacedDigit()
+                        .foregroundStyle(entry.confidence >= Classifier.askThreshold ? Color.primary : Color.orange)
+                } else {
+                    Text("–").foregroundStyle(.secondary)
+                }
+            }
+            .width(min: 50, ideal: 70)
+            TableColumn("Notes") { (entry: LibraryEntry) in
+                Text(entry.problems.joined(separator: "; "))
+                    .foregroundStyle(entry.status == .conflict ? Color.red : Color.secondary)
+                    .help(entry.problems.joined(separator: "\n"))
+            }
+            .width(min: 120, ideal: 260)
+        }
+        .contextMenu(forSelectionType: URL.self) { ids in
+            contextMenu(ids)
+        } primaryAction: { ids in
+            NSWorkspace.shared.activateFileViewerSelecting(Array(ids))
+        }
+        .sheet(item: Binding(get: { model.pendingSeriesChoices.first.map(PendingFolder.init) }, set: { _ in })) {
+            LibrarySeriesChoiceSheet(folder: $0.id)
         }
     }
 
@@ -134,22 +200,30 @@ struct LibraryView: View {
             Button("Enter TMDB ID…") { askForTMDBID(for: id) }
             Divider()
         }
-        let chosen = model.movies.filter { ids.contains($0.id) }
+        if model.mode == .series, let show = seriesOf(ids) {
+            Button("Choose Series…") { model.pendingSeriesChoices.append(show.folder) }
+                .disabled(show.candidates.count < 2)
+            Button("Enter TheTVDB ID…") { askForTVDBID(for: show.folder) }
+            Divider()
+        }
+        let chosenSources = model.sources(of: ids)
         Menu("Source") {
             ForEach(Self.sources, id: \.self) { source in
                 Toggle(source.replacingOccurrences(of: ".", with: " "), isOn: Binding(
-                    get: { !chosen.isEmpty && chosen.allSatisfy { $0.effectiveSource == source } },
+                    get: { !chosenSources.isEmpty && chosenSources.allSatisfy { $0.source == source } },
                     set: { _ in model.setSource(source, for: ids, settings: settings) }))
             }
-            Button("Custom…") { askForSource(ids, current: chosen.first?.effectiveSource) }
+            Button("Custom…") { askForSource(ids, current: chosenSources.first?.source) }
             Divider()
             Toggle("REMUX", isOn: Binding(
-                get: { !chosen.isEmpty && chosen.allSatisfy(\.effectiveRemux) },
+                get: { !chosenSources.isEmpty && chosenSources.allSatisfy(\.remux) },
                 set: { model.setRemux($0, for: ids, settings: settings) }))
             Divider()
             Button("Automatic (from Old Name)") { model.setSource(nil, for: ids, settings: settings) }
         }
-        .disabled(chosen.isEmpty)
+        .disabled(chosenSources.isEmpty)
+        let chosen = model.movies.filter { ids.contains($0.id) }
+        if model.mode == .movies {
         Menu("Edition") {
             Button("Edit…") { askForEdition(ids, current: chosen.first?.effectiveEdition) }
             let recent = model.recentEditions
@@ -164,11 +238,25 @@ struct LibraryView: View {
             Button("Automatic (from Old Name)") { model.setEdition(nil, for: ids, settings: settings) }
         }
         .disabled(chosen.isEmpty)
+        }
         Divider()
-        let allSkipped = !ids.isEmpty && model.movies.filter { ids.contains($0.id) }.allSatisfy(\.skipped)
+        let allSkipped = !ids.isEmpty && ids.allSatisfy { model.isSkipped($0) }
         Button(allSkipped ? "Don't Skip" : "Skip") { model.setSkipped(!allSkipped, for: ids, settings: settings) }
         Divider()
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(ids)) }
+    }
+
+    /// The one series all chosen rows belong to.
+    private func seriesOf(_ ids: Set<URL>) -> LibrarySeries? {
+        let folders = Set(model.entries.filter { ids.contains($0.id) }.map { LibraryRenamer.key($0.seriesFolder) })
+        guard folders.count == 1, let key = folders.first else { return nil }
+        return model.series.first { LibraryRenamer.key($0.folder) == key }
+    }
+
+    private func askForTVDBID(for folder: URL) {
+        guard let text = ask("Enter TheTVDB ID", info: "The number of the series on thetvdb.com, e.g. 78804 for Doctor Who (2005).",
+                             value: ""), let number = Int(text.filter(\.isNumber)), number > 0 else { return }
+        Task { await model.useTVDBID(number, for: folder, settings: settings) }
     }
 
     static let sources = ["BluRay", "UHD.BluRay", "DVD", "HD.DVD", "WEB-DL", "WEBRip", "HDTV", "VHS", "LaserDisc"]
@@ -237,9 +325,11 @@ struct LibraryView: View {
                 ProgressView().controlSize(.small)
                 Text(model.progress.total > 0 ? "Reading \(model.progress.done) of \(model.progress.total) movies…" : "Working…")
                     .foregroundStyle(.secondary)
-            } else if !model.movies.isEmpty {
-                let counts = Dictionary(grouping: model.movies, by: \.status).mapValues(\.count)
-                Text("\(model.movies.count) movies · \(counts[.rename] ?? 0) rename · \(counts[.check] ?? 0) check · "
+            } else if !model.isEmpty {
+                let statuses = model.mode == .movies ? model.movies.map(\.status) : model.entries.map(\.status)
+                let counts = Dictionary(grouping: statuses, by: { $0 }).mapValues(\.count)
+                Text((model.mode == .movies ? "\(model.movies.count) movies" : "\(model.series.count) series, \(model.entries.count) rows")
+                     + " · \(counts[.rename] ?? 0) rename · \(counts[.check] ?? 0) check · "
                      + "\(counts[.conflict] ?? 0) conflict · \(counts[.unchanged] ?? 0) unchanged")
                     .foregroundStyle(.secondary)
             }
@@ -251,7 +341,7 @@ struct LibraryView: View {
 
     private var renameDisabledReason: String? {
         if model.isWorking { return "Wait until the current step is finished" }
-        if model.movies.isEmpty { return "Choose a folder first" }
+        if model.isEmpty { return "Choose a folder first" }
         if model.operations.isEmpty { return "Nothing to rename: check at least one movie" }
         return nil
     }
@@ -291,7 +381,7 @@ struct LibraryView: View {
             } label: {
                 ActionIcon(title: "Report", icon: "doc.on.clipboard")
             }
-            .disabled(model.movies.isEmpty)
+            .disabled(model.isEmpty)
             .help("Copy the preview (old name, new name, status) as text (⇧⌘C)")
         }
         if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
@@ -305,6 +395,47 @@ struct LibraryView: View {
             .modifier(ProminentGlass(active: renameDisabledReason == nil))
             .help(renameDisabledReason ?? "Rename the checked movies")
         }
+    }
+}
+
+private struct PendingFolder: Identifiable { let id: URL }
+
+/// Asks which TheTVDB series a library folder is, when the search found several.
+private struct LibrarySeriesChoiceSheet: View {
+    @Environment(AppSettings.self) private var settings
+    let folder: URL
+    @State private var selection: Int?
+
+    var body: some View {
+        let model = LibraryModel.shared
+        let show = model.series.first { $0.id == folder }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Which series is \"\(folder.lastPathComponent)\"?").font(.title2.bold())
+            Text("Several series on TheTVDB fit this folder. Your choice is remembered for this name.")
+                .foregroundStyle(.secondary)
+            List(show?.candidates ?? [], selection: $selection) { candidate in
+                CandidateRow(candidate: candidate, inLibrary: false).tag(candidate.id)
+            }
+            .listStyle(.bordered)
+            .frame(minHeight: 320)
+            HStack {
+                if let selection {
+                    Link("Open on TheTVDB", destination: URL(string: "https://thetvdb.com/dereferrer/series/\(selection)")!)
+                }
+                Spacer()
+                Button("Skip") { model.skipSeriesChoice(folder, settings: settings) }
+                    .keyboardShortcut(.cancelAction)
+                Button("Use This Series") {
+                    guard let selection, let candidate = show?.candidates.first(where: { $0.id == selection }) else { return }
+                    Task { await model.chooseSeries(candidate, for: folder, settings: settings) }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(selection == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 620, height: 520)
+        .onAppear { selection = show?.selectedID ?? show?.candidates.first?.id }
     }
 }
 

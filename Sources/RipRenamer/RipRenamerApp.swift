@@ -169,7 +169,7 @@ private struct CopyReportCommand: View {
         if libraryActive == true {
             Button("Copy Rename Preview") { LibraryModel.shared.copyReport() }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
-                .disabled(LibraryModel.shared.movies.isEmpty)
+                .disabled(LibraryModel.shared.isEmpty)
         } else {
             Button("Copy Report of Unrecognized Files") { model.copyReport(scope: .needsAttention, settings: settings) }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
