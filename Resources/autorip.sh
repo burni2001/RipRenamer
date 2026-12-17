@@ -130,6 +130,18 @@ while true; do
             return sprintf("%d:%02d:%02d", h, m, sec)
           }
           /^MSG:/ { printf "\r\033[K    %s\n", $2; print "    " $2 >> logf; fflush(logf); lastpct = -1; next }
+          # Breite des Terminalfensters (alle 2 s neu, falls das Fenster
+          # verkleinert wird). Bricht die Zeile um, überschreibt \r nur die
+          # letzte Teilzeile und der Balken landet jedes Mal in einer neuen Zeile.
+          function termcols(t,   cmd, line, a) {
+            if (t - colst < 2 && cols > 0) return cols
+            colst = t
+            cmd = "stty size </dev/tty 2>/dev/null"
+            line = ""; cmd | getline line; close(cmd)
+            if (split(line, a, " ") == 2 && a[2] + 0 > 0) cols = a[2] + 0
+            else if (cols <= 0) cols = 80
+            return cols
+          }
           /^PRGV:/ {
             split(substr($0, 6), p, ",")        # p[2]=gesamt, p[3]=Maximum
             if (p[3] <= 0) next
@@ -138,10 +150,21 @@ while true; do
             t = now(); el = t - start
             if (pct == lastpct && t == lastt) next
             lastpct = pct; lastt = t
-            n = int(frac * 30); bar = ""
-            for (i = 0; i < 30; i++) bar = bar (i < n ? "█" : "░")
-            eta = (frac >= 0.01 && el >= 15) ? "~" clock(el / frac - el) : "…"
-            printf "\r\033[K  %s %3d%%  Laufzeit %s  Restzeit %s", bar, pct, clock(el), eta
+            eta = (frac >= 0.01 && el >= 15) ? "~" clock(el / frac - el) : "-:--:--"
+            # Nur ASCII im Text, damit length() Zeichen = Spalten zählt
+            txt = sprintf(" %3d%%  Laufzeit %s  Restzeit %s", pct, clock(el), eta)
+            room = termcols(t) - 1 - 2          # 1 Spalte Reserve, 2 Einrückung
+            if (room - length(txt) < 10)
+              txt = sprintf(" %3d%%  %s  Rest %s", pct, clock(el), eta)
+            if (room - length(txt) < 10)
+              txt = sprintf(" %3d%%  Rest %s", pct, eta)
+            w = room - length(txt); if (w > 30) w = 30
+            bar = ""
+            if (w >= 5) {
+              n = int(frac * w)
+              for (i = 0; i < w; i++) bar = bar (i < n ? "█" : "░")
+            } else sub(/^ /, "", txt)
+            printf "\r\033[K  %s%s", bar, substr(txt, 1, room > 1 ? room : 1)
             fflush()
           }
           END { printf "\r\033[K" }') 2>&1 &
