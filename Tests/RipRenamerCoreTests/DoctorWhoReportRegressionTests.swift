@@ -686,4 +686,21 @@ import Testing
         #expect(result["t00"]?.episode?.number == 20)
         #expect(result["t05"]?.episode == nil)
     }
+
+    // MARK: - Stargate Atlantis S2 D2: a second file with weak frames for the same episode
+
+    @Test func aFileThatLosesItsTopEpisodeFollowsTheDiscOrder() {
+        let episodes = (1...20).map { EpisodeInfo(id: 2000 + $0, season: 2, number: $0, name: "Ep " + String($0), runtime: 44) }
+        var files: [EpisodeFile] = []
+        for k in [0, 1, 2, 3] { files.append(EpisodeFile(id: "t0" + String(k), disc: 2, titleIndex: k, duration: 43 * 60 + 45)) }
+        let images: [String: ImageEvidence.FileEvidence] = [
+            "t00": .init(similarity: [2006: 1, 2016: 0.22], strength: 0.9),
+            "t02": .init(similarity: [2008: 1, 2012: 0.1], strength: 0.9),
+            "t03": .init(similarity: [2006: 1, 2016: 0.5], strength: 0.5)]
+        let result = EpisodeAssigner.assign(files: files, season: 2, episodes: episodes, images: images)
+        #expect(result["t00"]?.episode?.number == 6)
+        #expect(result["t03"]?.episode?.number == 9)
+        #expect((result["t03"]?.confidence ?? 1) <= 0.6)
+        #expect(result["t03"]?.notes.contains { $0.hasPrefix("Frames matched S02E06, which title 0 has with stronger evidence") } == true)
+    }
 }

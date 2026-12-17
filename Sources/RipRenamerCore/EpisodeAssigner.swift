@@ -147,16 +147,16 @@ public enum EpisodeAssigner {
                   let duration = lengths[id] else { return true }
             return !lengthFarOff(minutes: duration / 60, episode: episode)
         }.keys)
-        let images = removingHubs(rawImages, voters: voters)
+        let (images, demoted) = demotingLosers(removingHubs(rawImages, voters: voters))
         func run(_ files: [EpisodeFile]) -> [String: EpisodeAssignment] {
             let first = assignPass(files: files, season: season, episodes: episodes, images: images, offset: 0,
-                                   userEpisodes: userEpisodes, pinned: pinned)
+                                   userEpisodes: userEpisodes, pinned: pinned, demoted: demoted)
             // Titles missing from the folder (moved away, ripped elsewhere) shift every disc position.
             // Files that credits or frames pinned down show the shift; the others are then judged by it.
             let offset = estimatedOffset(files: files, season: season, episodes: episodes, images: images, assigned: first)
             guard offset != 0 else { return first }
             return assignPass(files: files, season: season, episodes: episodes, images: images, offset: offset,
-                              userEpisodes: userEpisodes, pinned: pinned)
+                              userEpisodes: userEpisodes, pinned: pinned, demoted: demoted)
         }
         let all = run(files)
         // A title far too short or long for every episode of the season (a featurette at the end of the disc) ends up
@@ -183,6 +183,33 @@ public enum EpisodeAssigner {
             }
         }
         return result
+    }
+
+    /// A file whose frames point to an episode that another file holds with clearly stronger evidence cannot be
+    /// trusted for the rest either: it matched the wrong frames. Its other evidence counts for little, so disc
+    /// order and length decide. Returns the episode it lost and the file that holds it.
+    static func demotingLosers(_ images: [String: ImageEvidence.FileEvidence])
+        -> ([String: ImageEvidence.FileEvidence], [String: (episode: Int, holder: String)]) {
+        var result = images
+        var demoted: [String: (episode: Int, holder: String)] = [:]
+        func top(_ evidence: ImageEvidence.FileEvidence) -> (id: Int, value: Double)? {
+            guard evidence.tied.count < 2, let best = evidence.similarity.max(by: { $0.value < $1.value }),
+                  best.value >= 0.99 else { return nil }
+            return (best.key, best.value)
+        }
+        for (id, evidence) in images {
+            guard let mine = top(evidence), evidence.strength < 0.9 else { continue }
+            let holder = images.filter { other, rival in
+                other != id && top(rival)?.id == mine.id && rival.strength >= evidence.strength + 0.2
+            }.max { $0.value.strength < $1.value.strength }
+            guard let holder else { continue }
+            var weakened = evidence
+            for (episode, value) in evidence.similarity where episode != mine.id { weakened.similarity[episode] = value * evidence.strength }
+            weakened.strength = evidence.strength * 0.5
+            result[id] = weakened
+            demoted[id] = (mine.id, holder.key)
+        }
+        return (result, demoted)
     }
 
     /// A long file on a series disc that is up to 25 % longer than one listed episode (an extended or final cut): it
@@ -346,7 +373,8 @@ public enum EpisodeAssigner {
     private static func assignPass(files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
                                    images: [String: ImageEvidence.FileEvidence], offset: Int,
                                    userEpisodes: Set<String> = [],
-                                   pinned: [String: Int] = [:]) -> [String: EpisodeAssignment] {
+                                   pinned: [String: Int] = [:],
+                                   demoted: [String: (episode: Int, holder: String)] = [:]) -> [String: EpisodeAssignment] {
         var result: [String: EpisodeAssignment] = [:]
         let specialsDisc = season == 0
         let seasonEpisodes = episodes.filter { $0.season == season && season != 0 }.sorted { $0.number < $1.number }
@@ -546,6 +574,12 @@ public enum EpisodeAssigner {
             // Ties count even when the rival is claimed by another file: the claim itself may be wrong.
             let rivalAny = scores[fileIndex].enumerated().filter { $0.offset != episodeIndex }.map(\.element).max() ?? 0
             var notes = ["Disc \(file.disc.map(String.init) ?? "?"), title \(file.titleIndex.map(String.init) ?? "?") → \(episode.code)"]
+            if let lost = demoted[file.id], lost.episode != episode.id,
+               let topEpisode = candidates.first(where: { $0.id == lost.episode }) {
+                confidence = min(confidence, 0.6)
+                let holder = ordered.first { $0.id == lost.holder }?.titleIndex.map { "title \($0)" } ?? "another file"
+                notes.append("Frames matched \(topEpisode.code), which \(holder) has with stronger evidence; this pick follows the disc order")
+            }
             // The pick is the best fit for the whole disc, not for this file alone: say who holds a better-ranked episode.
             if let best = scores[fileIndex].enumerated().max(by: { $0.element < $1.element }), best.offset != episodeIndex,
                best.element > score {
