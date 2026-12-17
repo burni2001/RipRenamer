@@ -256,6 +256,7 @@ struct ContentView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some CustomizableToolbarContent {
+        // Keep the item list and order stable: macOS resets the user's customization when the default items change.
         // Two halves: a toolbar builder takes at most 10 items.
         leadingToolbarItems
         trailingToolbarItems
@@ -374,6 +375,20 @@ struct ContentView: View {
             }
             .help("Show or hide the details panel")
         }
+        // Palette only: wider gaps than the standard 8 pt space.
+        extraSpace("space.wide", title: "Wide Space", width: 16)
+        extraSpace("space.extraWide", title: "Extra Wide Space", width: 32)
+    }
+
+    /// Empty, fixed-width toolbar item that is hidden by default and offered in Customize Toolbar.
+    @ToolbarContentBuilder
+    private func extraSpace(_ id: String, title: String, width: CGFloat) -> some CustomizableToolbarContent {
+        if #available(macOS 26, *) {
+            ToolbarItem(id: id, showsByDefault: false) { ToolbarGap(title: title, width: width) }
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(id: id, showsByDefault: false) { ToolbarGap(title: title, width: width) }
+        }
     }
 
     /// Gap between the default button groups (macOS 26+; older systems show the buttons in one row).
@@ -391,6 +406,23 @@ struct ContentView: View {
         if panel.runModal() == .OK, let url = panel.url {
             model.startScan(settings: settings, folder: url.path)
         }
+    }
+}
+
+/// Invisible gap; the title names it in the Customize Toolbar palette.
+struct ToolbarGap: View {
+    let title: String
+    let width: CGFloat
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Color.clear.frame(width: width, height: 16)
+        }
+        .labelStyle(.iconOnly)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

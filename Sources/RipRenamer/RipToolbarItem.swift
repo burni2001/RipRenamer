@@ -29,6 +29,14 @@ struct RipToolbarItem: View {
                 } message: {
                     Text("The disc currently being ripped is abandoned. Finished titles are kept.")
                 }
+            } else {
+                // Always render the item: an empty view drops "rip" from the toolbar's default
+                // items, and macOS then resets the user's toolbar customization.
+                Button {} label: {
+                    Label("Start MakeMKV in Terminal", systemImage: "opticaldisc").labelStyle(.iconOnly)
+                }
+                .disabled(true)
+                .help("MakeMKV not found. Install it or set its path in Settings.")
             }
         }
         .task { await monitor.poll() }
