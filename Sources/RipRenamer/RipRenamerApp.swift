@@ -28,9 +28,7 @@ struct RipRenamerApp: App {
                 Button("Check for Updates…") { Task { await Updater.check(settings: settings, manual: true) } }
             }
             CommandGroup(after: .pasteboard) {
-                Button("Copy Report of Unrecognized Files") { model.copyReport(scope: .needsAttention, settings: settings) }
-                    .keyboardShortcut("c", modifiers: [.command, .shift])
-                    .disabled(model.items.isEmpty)
+                CopyReportCommand(model: model, settings: settings)
                 Divider()
                 Button("Move to Trash") {
                     // Command-Backspace in a text field keeps its usual meaning: delete to line start.
@@ -44,6 +42,7 @@ struct RipRenamerApp: App {
                 .disabled(model.selection.isEmpty || !model.canTrash)
             }
             CommandGroup(after: .newItem) {
+                LibraryWindow.MenuItem(settings: settings)
                 Button("Test Recognition on Library Samples") {
                     Task { await model.startBenchmark(settings: settings) }
                 }
@@ -62,6 +61,14 @@ struct RipRenamerApp: App {
                     .disabled(model.isScanning || model.isMatching || !model.hasMatchableItems)
             }
         }
+
+        Window("Rename Library", id: LibraryWindow.id) {
+            LibraryView()
+                .environment(settings)
+                .environment(model)
+                .frame(minWidth: 900, minHeight: 400)
+        }
+        .defaultSize(width: 1200, height: 650)
 
         Settings {
             SettingsView()
@@ -130,5 +137,42 @@ struct RipRenamerApp: App {
         if let scroll = view as? NSScrollView, scroll.documentView is NSTextView { return scroll }
         for sub in view.subviews { if let found = findCreditsView(in: sub) { return found } }
         return nil
+    }
+}
+
+/// The "Rename Library" window and its menu item.
+enum LibraryWindow {
+    static let id = "library"
+
+    /// File > Rename Library…: asks for the folder, then opens the window.
+    struct MenuItem: View {
+        let settings: AppSettings
+        @Environment(\.openWindow) private var openWindow
+
+        var body: some View {
+            Button("Rename Library…") {
+                if LibraryModel.shared.chooseFolder(settings: settings) { openWindow(id: LibraryWindow.id) }
+            }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+        }
+    }
+}
+
+/// ⇧⌘C: the report of unrecognized files, or in the "Rename Library" window its preview.
+private struct CopyReportCommand: View {
+    let model: ScanModel
+    let settings: AppSettings
+    @FocusedValue(\.libraryWindowActive) private var libraryActive
+
+    var body: some View {
+        if libraryActive == true {
+            Button("Copy Rename Preview") { LibraryModel.shared.copyReport() }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(LibraryModel.shared.movies.isEmpty)
+        } else {
+            Button("Copy Report of Unrecognized Files") { model.copyReport(scope: .needsAttention, settings: settings) }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+                .disabled(model.items.isEmpty)
+        }
     }
 }

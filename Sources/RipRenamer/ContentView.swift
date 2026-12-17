@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var deleteKeyMonitor: Any?
     @State private var showInspector = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openWindow) private var openWindow
     /// Column order, visibility and widths as JSON, readable with `defaults read`.
     @AppStorage("tableColumnLayout") private var columnLayoutJSON = ""
     @AppStorage("tableSort") private var sortJSON = ""
@@ -339,7 +340,15 @@ struct ContentView: View {
                   : "Rename the checked files"))
         }
         if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-        ToolbarItem(placement: .primaryAction) { RipToolbarItem() }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+                if LibraryModel.shared.chooseFolder(settings: settings) { openWindow(id: LibraryWindow.id) }
+            } label: {
+                ActionIcon(title: "Rename Library", icon: "film.stack")
+            }
+            .help("Rename movies that are already in the library (⇧⌘L)")
+            RipToolbarItem()
+        }
         ToolbarItem(placement: .primaryAction) {
             Button {
                 withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .default) { showInspector.toggle() }
@@ -363,7 +372,7 @@ struct ContentView: View {
 }
 
 /// Icon-only toolbar label; the title shows as the tooltip text and for VoiceOver.
-private struct ActionIcon: View {
+struct ActionIcon: View {
     let title: String
     let icon: String
     @Environment(\.isEnabled) private var isEnabled
@@ -375,7 +384,7 @@ private struct ActionIcon: View {
 }
 
 /// Main toolbar action: tinted prominent Liquid Glass (prominent bordered before macOS 26).
-private struct ProminentGlass: ViewModifier {
+struct ProminentGlass: ViewModifier {
     let active: Bool
 
     @ViewBuilder
@@ -406,7 +415,7 @@ private struct PendingChoice: Identifiable {
     let id: String
 }
 
-private struct Banner: View {
+struct Banner: View {
     enum Style { case warning, info }
 
     let text: String

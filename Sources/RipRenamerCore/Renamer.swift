@@ -180,8 +180,13 @@ public struct Renamer: Sendable {
             if !seen.insert(key).inserted {
                 problems.append(.duplicateDestination(operation.destination))
             } else if operation.destination.standardizedFileURL != operation.source.standardizedFileURL,
-                      fileManager.fileExists(atPath: operation.destination.path) {
+                      fileManager.fileExists(atPath: operation.destination.path),
+                      !isCaseOnlyRename(from: operation.source, to: operation.destination) {
                 problems.append(.destinationExists(operation.destination))
+            }
+            // Folders are only ever renamed in place; copying one between volumes is not supported.
+            if isDirectory(operation.source, fileManager: fileManager), crossesVolumes(operation, fileManager: fileManager) {
+                problems.append(.placement("Folders can only be renamed on the same volume: \(operation.source.lastPathComponent)"))
             }
         }
         problems += spaceProblems(operations, fileManager: fileManager)
@@ -193,6 +198,28 @@ public struct Renamer: Sendable {
         let parts = url.standardizedFileURL.pathComponents
         guard parts.count > 2, parts[1] == "Volumes" else { return nil }
         return fileManager.fileExists(atPath: "/Volumes/" + parts[2]) ? nil : parts[2]
+    }
+
+    static func isDirectory(_ url: URL, fileManager: FileManager) -> Bool {
+        var isDir: ObjCBool = false
+        return fileManager.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
+    }
+
+    /// True if both paths name the same file or folder on disk (same device and inode).
+    static func isSameItem(_ a: URL, _ b: URL) -> Bool {
+        var sa = stat(), sb = stat()
+        guard lstat(a.path, &sa) == 0, lstat(b.path, &sb) == 0 else { return false }
+        return sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino
+    }
+
+    /// A rename that only changes upper/lower case (or Unicode normalization) on a case-insensitive
+    /// volume: the destination "exists" because it is the source itself.
+    public static func isCaseOnlyRename(from source: URL, to destination: URL) -> Bool {
+        let a = source.standardizedFileURL.path, b = destination.standardizedFileURL.path
+        guard a != b,
+              a.precomposedStringWithCanonicalMapping.lowercased() == b.precomposedStringWithCanonicalMapping.lowercased()
+        else { return false }
+        return isSameItem(source, destination)
     }
 
     /// The closest folder of a path that exists.
@@ -308,7 +335,8 @@ public struct Renamer: Sendable {
         var tracker = Renamer.makeTracker(back, fileManager: fileManager, cancel: cancel, report: progress)
         for operation in journal.done.reversed() {
             guard fileManager.fileExists(atPath: operation.destination.path) else { continue }
-            guard !fileManager.fileExists(atPath: operation.source.path) else {
+            guard !fileManager.fileExists(atPath: operation.source.path)
+                    || Renamer.isCaseOnlyRename(from: operation.destination, to: operation.source) else {
                 throw RenameError.problems([.destinationExists(operation.source)])
             }
             try createFolder(operation.source.deletingLastPathComponent(), fileManager: fileManager)
@@ -403,6 +431,13 @@ public struct Renamer: Sendable {
         let crossing = forceCopy || crossesVolumes(RenameOperation(source: source, destination: destination),
                                                     fileManager: fileManager)
         guard crossing else {
+            if isCaseOnlyRename(from: source, to: destination) {
+                // moveItem refuses because the target "exists"; rename(2) changes the case in place.
+                guard rename(source.path, destination.path) == 0 else {
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                return
+            }
             try fileManager.moveItem(at: source, to: destination)
             return
         }
@@ -500,6 +535,8 @@ public struct Renamer: Sendable {
 public enum FilePlanner {
     /// Subtitle and other files next to a video that share its name and move with it.
     public static let sidecarExtensions: Set<String> = ["srt", "sub", "idx", "ass", "ssa", "sup", "nfo"]
+    /// Pictures that belong to a video by name: "<name>.jpg" and "<name>-thumb.jpg", "<name>-poster.png" etc.
+    public static let imageExtensions: Set<String> = ["jpg", "jpeg", "png"]
 
     /// Plans "<folder>/<name>.<ext>" for a video plus its sidecar files ("movie.de.srt" keeps ".de").
     public static func operations(for file: URL, name: String, in folder: URL,
@@ -512,9 +549,13 @@ public enum FilePlanner {
         let siblings = (try? fileManager.contentsOfDirectory(at: file.deletingLastPathComponent(),
                                                              includingPropertiesForKeys: nil)) ?? []
         for sibling in siblings.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
-        where sibling != file && sidecarExtensions.contains(sibling.pathExtension.lowercased()) {
+        where sibling != file {
+            let ext = sibling.pathExtension.lowercased()
+            let isImage = imageExtensions.contains(ext)
+            guard sidecarExtensions.contains(ext) || isImage else { continue }
             let siblingStem = sibling.deletingPathExtension().lastPathComponent
-            guard siblingStem == stem || siblingStem.hasPrefix(stem + ".") else { continue }
+            guard siblingStem == stem || siblingStem.hasPrefix(stem + ".")
+                    || (isImage && siblingStem.hasPrefix(stem + "-")) else { continue }
             let suffix = String(siblingStem.dropFirst(stem.count))
             operations.append(RenameOperation(
                 source: sibling,
