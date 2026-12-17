@@ -65,6 +65,20 @@ public struct SceneNameBuilder: Sendable {
         return SceneNameBuilder.join(parts) + suffix
     }
 
+    /// An episode as both the rip flow and Rename Library name it, so a file named by one stays unchanged
+    /// in the other. A double episode gets both numbers and one title without its "(1)".
+    /// `title` overrides the episode's own title (another language).
+    public func episodeName(series: SeriesCandidate, episode: EpisodeInfo, second: EpisodeInfo? = nil,
+                            title: String? = nil, quality: Quality) -> String {
+        var title = title ?? episode.name
+        if second != nil {
+            // "Children of the Gods (1)" + "(2)": one title without the part number.
+            title = title.map { $0.replacingOccurrences(of: #"\s*\(\d+\)\s*$"#, with: "", options: .regularExpression) }
+        }
+        return episodeName(series: series.name, year: series.year, season: episode.season, episode: episode.number,
+                           endEpisode: second?.number, title: title, quality: quality)
+    }
+
     public func movieFolder(name: String, tmdbID: Int) -> String {
         "\(name) [tmdbid-\(tmdbID)]"
     }

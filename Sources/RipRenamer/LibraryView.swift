@@ -206,7 +206,7 @@ struct LibraryView: View {
             Button("Enter TheTVDB ID…") { askForTVDBID(for: show.folder) }
             Divider()
         }
-        let chosenSources = model.sources(of: ids)
+        let chosenSources = model.sources(of: ids, settings: settings)
         Menu("Source") {
             ForEach(Self.sources, id: \.self) { source in
                 Toggle(source.replacingOccurrences(of: ".", with: " "), isOn: Binding(

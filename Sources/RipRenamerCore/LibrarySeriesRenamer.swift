@@ -10,16 +10,19 @@ public struct ParsedEpisodeName: Equatable, Sendable {
     public var titleHint: String?
     public var source: String?
     public var remux = false
+    /// The name marks an encode (DVDRip, x264…), not the untouched disc stream.
+    public var encoded = false
     public var group: String?
 
     public init(season: Int? = nil, episode: Int? = nil, endEpisode: Int? = nil, titleHint: String? = nil,
-                source: String? = nil, remux: Bool = false, group: String? = nil) {
+                source: String? = nil, remux: Bool = false, encoded: Bool = false, group: String? = nil) {
         self.season = season
         self.episode = episode
         self.endEpisode = endEpisode
         self.titleHint = titleHint
         self.source = source
         self.remux = remux
+        self.encoded = encoded
         self.group = group
     }
 }
@@ -54,6 +57,7 @@ public enum EpisodeNameParser {
             .filter { $0 != "-" }
         if !words.isEmpty { result.titleHint = words.joined(separator: " ") }
         (result.source, result.remux) = MovieNameParser.source(in: " " + after.joined(separator: " ") + " ")
+        result.encoded = MovieNameParser.isEncode(" " + after.joined(separator: " ") + " ")
         return result
     }
 
@@ -106,6 +110,9 @@ public struct LibrarySeries: Identifiable, Sendable, Equatable {
     /// Why a season uses its order, and seasons whose order is not clear.
     public var orderNotes: [Int: String] = [:]
     public var unsureSeasons: Set<Int> = []
+    /// Episode titles per TheTVDB language ("deu", "eng") by episode ID. Each file gets its title in the
+    /// language of its own audio, as when it was ripped, even when the series mixes German and English files.
+    public var titles: [String: [Int: String]] = [:]
     public var skipped = false
 
     public init(folder: URL, renameFolder: Bool, name: String, year: Int?, tvdbID: Int?) {
@@ -156,7 +163,10 @@ public struct LibraryEntry: Identifiable, Sendable, Equatable {
     }
 
     public var effectiveSource: String? { sourceOverride ?? parsed.source }
-    public var effectiveRemux: Bool { remuxOverride ?? (effectiveSource == nil ? true : parsed.remux) }
+    public func effectiveRemux(_ builder: SceneNameBuilder) -> Bool {
+        MovieNameParser.remux(override: remuxOverride, source: effectiveSource, parsed: parsed.remux,
+                              encoded: parsed.encoded, group: parsed.group, builder: builder)
+    }
 
     public var willRename: Bool {
         switch status {
@@ -298,7 +308,8 @@ public enum LibrarySeriesRenamer {
     /// ("dvd", "default" or "season:N"); otherwise the files decide: an episode number only one order has,
     /// or old titles in the names that fit one order better. Unclear seasons use the aired order and are marked.
     public static func chooseOrder(season: Int, files: [ParsedEpisodeName], setting: EpisodeOrder, remembered: String?,
-                                   aired: [EpisodeInfo], dvd: [EpisodeInfo]?) -> (episodes: [EpisodeInfo], note: String?, unsure: Bool) {
+                                   aired: [EpisodeInfo], dvd: [EpisodeInfo]?,
+                                   otherTitles: [Int: [String]] = [:]) -> (episodes: [EpisodeInfo], note: String?, unsure: Bool) {
         if setting == .dvd, let dvd { return (dvd, "Episode order: DVD (Settings)", false) }
         if setting == .aired { return (aired, nil, false) }
         if let remembered {
@@ -324,7 +335,7 @@ public enum LibrarySeriesRenamer {
             files.filter { file in
                 guard let hint = file.titleHint, let number = file.episode,
                       let episode = list.first(where: { $0.season == season && $0.number == number }) else { return false }
-                return episode.allNames.contains { MovieMatcher.similarity(hint, $0) >= 0.6 }
+                return (episode.allNames + (otherTitles[episode.id] ?? [])).contains { MovieMatcher.similarity(hint, $0) >= 0.6 }
             }.count
         }
         let airedHits = hits(aired), dvdHits = hits(dvd)
@@ -454,13 +465,10 @@ public enum LibrarySeriesRenamer {
                 entry.problems.append(String(format: "No episode S%02dE%02d on TheTVDB", season, number))
                 return entry
             }
-            var end: Int?
-            var title = episode.name
+            var second: EpisodeInfo?
             if let last = entry.parsed.endEpisode {
-                if list.contains(where: { $0.season == season && $0.number == last }) {
-                    end = last
-                    // "Children of the Gods (1)" + "(2)": one title without the part number.
-                    title = title.map { $0.replacingOccurrences(of: #"\s*\(\d+\)\s*$"#, with: "", options: .regularExpression) }
+                if let found = list.first(where: { $0.season == season && $0.number == last }) {
+                    second = found
                 } else {
                     entry.problems.append(String(format: "No episode S%02dE%02d on TheTVDB", season, last))
                     sure = false
@@ -471,17 +479,18 @@ public enum LibrarySeriesRenamer {
             if let source = entry.effectiveSource {
                 quality.source = source
             } else {
-                entry.problems.append("Source not in the old name: assumed \(quality.source)" + (entry.effectiveRemux ? " REMUX" : ""))
+                entry.problems.append("Source not in the old name: assumed \(quality.source)" + (entry.effectiveRemux(builder) ? " REMUX" : ""))
                 sure = false
             }
             var builder = builder
-            if !entry.effectiveRemux { builder.remuxToken = "" }
+            if !entry.effectiveRemux(builder) { builder.remuxToken = "" }
             if let group = entry.parsed.group, !LibraryRenamer.isOwnTag(group, builder: builder) {
                 builder.tag = group
                 builder.options.releaseTag = true
             }
-            let name = builder.episodeName(series: SeriesMatcher.splitYear(candidate.name).0, year: candidate.year,
-                                           season: season, episode: number, endEpisode: end, title: title, quality: quality)
+            // The title in the language of this file's audio, the same choice the rip flow makes.
+            let title = series.titles[SeriesMatcher.language(for: Quality(info))]?[episode.id]
+            let name = builder.episodeName(series: candidate, episode: episode, second: second, title: title, quality: quality)
             let ext = entry.url.pathExtension
             entry.newName = name + (ext.isEmpty ? "" : "." + ext)
             entry.operations = FilePlanner.operations(for: entry.url, name: name, in: entry.url.deletingLastPathComponent(),
