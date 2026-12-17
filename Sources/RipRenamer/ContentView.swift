@@ -344,10 +344,10 @@ struct ContentView: View {
             Button {
                 if LibraryModel.shared.chooseFolder(settings: settings) { openWindow(id: LibraryWindow.id) }
             } label: {
-                ActionIcon(title: "Rename Library", icon: "film.stack")
+                ActionIcon(title: "Library", icon: "books.vertical")
             }
             .disabled(LibraryModel.shared.isWorking)
-            .help("Rename movies that are already in the library (⇧⌘L)")
+            .help("Rename movies and series in your library (⇧⌘L)")
             RipToolbarItem()
         }
         ToolbarItem(placement: .primaryAction) {

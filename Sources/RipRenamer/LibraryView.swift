@@ -33,7 +33,7 @@ struct LibraryView: View {
         .toolbar { toolbar }
         .focusedSceneValue(\.libraryWindowActive, true)
         .navigationTitle(model.root.map { "Rename Library – \($0.lastPathComponent)" } ?? "Rename Library")
-        .confirmationDialog("Rename the checked movies?", isPresented: $confirmRename) {
+        .confirmationDialog(model.mode == .movies ? "Rename the checked movies?" : "Rename the checked series, seasons and episodes?", isPresented: $confirmRename) {
             Button("Rename") { Task { await model.apply(settings: settings) } }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -108,7 +108,7 @@ struct LibraryView: View {
         .overlay {
             if model.isEmpty && !model.isWorking {
                 ContentUnavailableView {
-                    Label("No Library Folder", systemImage: "film.stack")
+                    Label("No Library Folder", systemImage: "books.vertical")
                 } description: {
                     Text("Choose a movie or series library, one movie, one series or one season. Nothing is renamed until you press Rename.")
                 } actions: {
@@ -323,7 +323,7 @@ struct LibraryView: View {
             Spacer()
             if model.isWorking {
                 ProgressView().controlSize(.small)
-                Text(model.progress.total > 0 ? "Reading \(model.progress.done) of \(model.progress.total) movies…" : "Working…")
+                Text(model.progress.total > 0 ? "Reading \(model.progress.done) of \(model.progress.total) " + (model.mode == .movies ? "movies…" : "episodes…") : "Working…")
                     .foregroundStyle(.secondary)
             } else if !model.isEmpty {
                 let statuses = model.mode == .movies ? model.movies.map(\.status) : model.entries.map(\.status)
@@ -342,7 +342,7 @@ struct LibraryView: View {
     private var renameDisabledReason: String? {
         if model.isWorking { return "Wait until the current step is finished" }
         if model.isEmpty { return "Choose a folder first" }
-        if model.operations.isEmpty { return "Nothing to rename: check at least one movie" }
+        if model.operations.isEmpty { return "Nothing to rename: check at least one row" }
         return nil
     }
 
@@ -355,7 +355,7 @@ struct LibraryView: View {
                 ActionIcon(title: "Folder", icon: "folder")
             }
             .disabled(model.isWorking)
-            .help("Choose the library folder or a single movie folder")
+            .help("Choose a movie or series library, one movie, one series or one season")
 
             Button {
                 if model.isWorking { model.stop() } else { model.rescan(settings: settings) }
@@ -364,7 +364,7 @@ struct LibraryView: View {
             }
             .disabled(model.root == nil)
             .keyboardShortcut(model.isWorking ? KeyboardShortcut(".", modifiers: .command) : nil)
-            .help(model.isWorking ? "Stop reading (⌘.)" : "Read the folder and look up the movies again")
+            .help(model.isWorking ? "Stop reading (⌘.)" : "Read the folder and look up movies and series again")
         }
         if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
         ToolbarItemGroup(placement: .primaryAction) {
@@ -393,7 +393,7 @@ struct LibraryView: View {
             }
             .disabled(renameDisabledReason != nil)
             .modifier(ProminentGlass(active: renameDisabledReason == nil))
-            .help(renameDisabledReason ?? "Rename the checked movies")
+            .help(renameDisabledReason ?? "Rename the checked rows")
         }
     }
 }
