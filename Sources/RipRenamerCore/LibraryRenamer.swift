@@ -298,7 +298,9 @@ public enum LibraryRenamer {
         for sub in subfolders(of: root, fileManager: fileManager) { walk(sub, depth: 1) }
 
         let rootVideos = mainVideos(in: root, fileManager: fileManager)
-        if movieFolders.isEmpty, !rootVideos.isEmpty {
+        // A folder with exactly one movie and no movie folders is that movie's own folder.
+        // A flat folder of several videos holds loose files: no folder is renamed then.
+        if movieFolders.isEmpty, rootVideos.count == 1, !isVolumeRoot(root) {
             return [movie(in: root, videos: rootVideos)]
         }
         let loose = rootVideos.map { video in
@@ -309,6 +311,10 @@ public enum LibraryRenamer {
         return (folders + loose).sorted {
             $0.video.path.localizedStandardCompare($1.video.path) == .orderedAscending
         }
+    }
+
+    static func isVolumeRoot(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isVolumeKey]))?.isVolume == true
     }
 
     static func movie(in folder: URL, videos: [URL]) -> LibraryMovie {
@@ -470,6 +476,9 @@ public enum LibraryRenamer {
                     problems.append("Another file would get the same name: \(op.destination.lastPathComponent)")
                 } else if let other = sources[target], other != index {
                     problems.append("Would take the current name of another movie: \(op.destination.lastPathComponent)")
+                } else if Renamer.isDirectory(op.source, fileManager: fileManager),
+                          Renamer.crossesVolumes(op, fileManager: fileManager) {
+                    problems.append("Folder would leave its volume: \(op.source.lastPathComponent)")
                 } else if fileManager.fileExists(atPath: op.destination.path),
                           !Renamer.isCaseOnlyRename(from: op.source, to: op.destination) {
                     problems.append("Already exists, not overwritten: \(op.destination.lastPathComponent)")
@@ -483,7 +492,9 @@ public enum LibraryRenamer {
         return result
     }
 
-    static func planOne(_ movie: LibraryMovie, builder: SceneNameBuilder, fileManager: FileManager) -> LibraryMovie {
+    /// Plans one movie without looking at the others (no collision check); `plan` does the full pass.
+    public static func planOne(_ movie: LibraryMovie, builder: SceneNameBuilder,
+                               fileManager: FileManager = .default) -> LibraryMovie {
         var movie = movie
         movie.newFileName = nil
         movie.newFolderName = nil
@@ -516,7 +527,7 @@ public enum LibraryRenamer {
         // Files are renamed inside their current folder first; the folder follows as the last step.
         var operations = FilePlanner.operations(for: movie.video, name: name, in: parent, fileManager: fileManager)
             .filter { !samePath($0.source, $0.destination) }
-        if let folder = movie.folder {
+        if let folder = movie.folder, !isVolumeRoot(folder) {
             let folderName = builder.movieFolder(name: name, tmdbID: candidate.id)
             movie.newFolderName = folderName
             if folder.lastPathComponent.precomposedStringWithCanonicalMapping != folderName.precomposedStringWithCanonicalMapping {

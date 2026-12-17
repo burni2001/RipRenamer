@@ -62,7 +62,11 @@ final class LibraryModel {
         task?.cancel()
         self.root = root
         lastJournal = nil
-        task = Task { await scan(settings: settings) }
+        let old = task
+        task = Task {
+            await old?.value
+            await scan(settings: settings)
+        }
     }
 
     func rescan(settings: AppSettings) {
@@ -98,20 +102,27 @@ final class LibraryModel {
             if Task.isCancelled { break }
             do {
                 let done = try await LibraryRenamer.recognize(movie, probe: probe, database: database)
-                if let index = movies.firstIndex(where: { $0.id == done.id }) { movies[index] = done }
+                // Only this row is planned now; the check against the other rows runs once at the end.
+                if let index = movies.firstIndex(where: { $0.id == done.id }) {
+                    movies[index] = LibraryRenamer.planOne(done, builder: builder(settings))
+                }
             } catch {
                 errorMessage = error.localizedDescription
                 break
             }
             pending.remove(movie.id)
             progress.done += 1
-            replan(settings: settings)
         }
+        replan(settings: settings)
         if found.isEmpty { infoMessage = "No movies found in \(root.lastPathComponent)." }
     }
 
+    private func builder(_ settings: AppSettings) -> SceneNameBuilder {
+        SceneNameBuilder(tag: settings.releaseTag, options: settings.sceneOptions)
+    }
+
     func replan(settings: AppSettings) {
-        movies = LibraryRenamer.plan(movies, builder: SceneNameBuilder(tag: settings.releaseTag, options: settings.sceneOptions))
+        movies = LibraryRenamer.plan(movies, builder: builder(settings))
     }
 
     // MARK: - Row actions
@@ -170,7 +181,7 @@ final class LibraryModel {
             if case let .failed(_, _, journal) = error as? RenameError { lastJournal = journal; followRoot(journal.done, back: false) }
         }
         onJournalChange?()
-        await scan(settings: settings)
+        rescan(settings: settings)
     }
 
     func undo(settings: AppSettings) async {
@@ -190,7 +201,7 @@ final class LibraryModel {
             errorMessage = error.localizedDescription
         }
         onJournalChange?()
-        await scan(settings: settings)
+        rescan(settings: settings)
     }
 
     /// The chosen folder may itself be a movie folder that was renamed: keep pointing at it.

@@ -346,6 +346,7 @@ struct ContentView: View {
             } label: {
                 ActionIcon(title: "Rename Library", icon: "film.stack")
             }
+            .disabled(LibraryModel.shared.isWorking)
             .help("Rename movies that are already in the library (⇧⌘L)")
             RipToolbarItem()
         }

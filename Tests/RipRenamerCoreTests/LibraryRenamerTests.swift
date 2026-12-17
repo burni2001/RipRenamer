@@ -161,6 +161,19 @@ import Testing
         #expect(movies.first?.folder?.standardizedFileURL == root.standardizedFileURL)
     }
 
+    @Test func flatFolderOfVideosHoldsLooseFiles() {
+        defer { try? FileManager.default.removeItem(at: root) }
+        makeFile("Big.Movie.2001.mkv", size: 1000)
+        makeFile("Small.Movie.2002.mkv", size: 100)
+        makeFile("Other.Movie.2003.mkv", size: 90)
+        let movies = LibraryRenamer.discover(root: root)
+        #expect(movies.count == 3)
+        #expect(movies.allSatisfy { $0.folder == nil && !$0.multipleVideos })
+        let planned = LibraryRenamer.plan(movies.map { recognized($0) }, builder: builder)
+        #expect(planned.allSatisfy { $0.folderOperation == nil })
+        #expect(planned.flatMap(\.operations).allSatisfy { !Renamer.isDirectory($0.source, fileManager: .default) })
+    }
+
     // MARK: Recognition
 
     @Test func recognizesByTMDBIDOrSearch() async throws {

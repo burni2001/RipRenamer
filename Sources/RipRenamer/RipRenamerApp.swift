@@ -154,6 +154,7 @@ enum LibraryWindow {
                 if LibraryModel.shared.chooseFolder(settings: settings) { openWindow(id: LibraryWindow.id) }
             }
             .keyboardShortcut("l", modifiers: [.command, .shift])
+            .disabled(LibraryModel.shared.isWorking)
         }
     }
 }
