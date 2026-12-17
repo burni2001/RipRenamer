@@ -193,7 +193,10 @@ public enum EpisodeAssigner {
         var result = images
         var demoted: [String: (episode: Int, holder: String)] = [:]
         func top(_ evidence: ImageEvidence.FileEvidence) -> (id: Int, value: Double)? {
-            guard evidence.tied.count < 2, let best = evidence.similarity.max(by: { $0.value < $1.value }),
+            // Parts of a story that credits tie and frames did not settle (values within 0.3) are no basis for a verdict.
+            let tiedValues = evidence.tied.compactMap { evidence.similarity[$0] }
+            let unsettled = evidence.tied.count >= 2 && (tiedValues.max() ?? 0) - (tiedValues.min() ?? 0) < 0.3
+            guard !unsettled, let best = evidence.similarity.max(by: { $0.value < $1.value }),
                   best.value >= 0.99 else { return nil }
             return (best.key, best.value)
         }
