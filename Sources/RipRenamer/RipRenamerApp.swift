@@ -23,6 +23,7 @@ struct RipRenamerApp: App {
                 .task { await Updater.checkAtLaunch(settings: settings) }
         }
         .commands {
+            ToolbarCommands()   // View > Show/Hide Toolbar, Customize Toolbar…
             CommandGroup(replacing: .appInfo) {
                 Button("About RipRenamer") { showAbout() }
                 Button("Check for Updates…") { Task { await Updater.check(settings: settings, manual: true) } }
@@ -48,11 +49,11 @@ struct RipRenamerApp: App {
                 }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
                 .disabled(model.isScanning || model.isMatching)
-                Button("Rip Discs in Terminal…") { RipLauncher.start(inbox: settings.inboxFolder) }
+                Button("Start MakeMKV in Terminal…") { RipLauncher.start(inbox: settings.inboxFolder) }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(RipLauncher.locate(override: UserDefaults.standard.string(forKey: "makemkvconPath") ?? "") == nil
                               || ripMonitor.isRunning)
-                Button("Stop Ripping") { ripMonitor.stop() }
+                Button("Stop MakeMKV in Terminal") { ripMonitor.stop() }
                     .disabled(!ripMonitor.isRunning || ripMonitor.isStopping)
                 Button("Scan Inbox") { model.startScan(settings: settings) }
                     .keyboardShortcut("r")

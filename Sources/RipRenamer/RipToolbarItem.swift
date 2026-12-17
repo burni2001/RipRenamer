@@ -16,16 +16,16 @@ struct RipToolbarItem: View {
                         Task { try? await Task.sleep(for: .seconds(1)); await monitor.refresh() }
                     }
                 } label: {
-                    Label(monitor.isRunning ? "Stop Ripping" : "Rip Discs",
+                    Label(monitor.isRunning ? "Stop MakeMKV in Terminal" : "Start MakeMKV in Terminal",
                           systemImage: monitor.isRunning ? "stop.circle.fill" : "opticaldisc")
                         .labelStyle(.iconOnly)
                         .foregroundStyle(monitor.isRunning ? Color.red : Color.primary)
                 }
                 .tint(monitor.isRunning ? .red : nil)
                 .disabled(monitor.isStopping)
-                .help(monitor.isStopping ? "Stopping…" : monitor.isRunning ? "Stop Ripping" : "Rip Discs")
-                .confirmationDialog("Stop ripping?", isPresented: $confirmStop) {
-                    Button("Stop Ripping", role: .destructive) { monitor.stop() }
+                .help(monitor.isStopping ? "Stopping…" : monitor.isRunning ? "Stop MakeMKV in Terminal" : "Start MakeMKV in Terminal")
+                .confirmationDialog("Stop MakeMKV?", isPresented: $confirmStop) {
+                    Button("Stop MakeMKV in Terminal", role: .destructive) { monitor.stop() }
                 } message: {
                     Text("The disc currently being ripped is abandoned. Finished titles are kept.")
                 }

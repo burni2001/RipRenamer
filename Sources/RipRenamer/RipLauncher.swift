@@ -118,7 +118,7 @@ struct RipSettingsView: View {
             } header: {
                 Text("Ripping")
             } footer: {
-                Text("Choose File → Rip Discs in Terminal… (⇧⌘R). Ripping runs in Terminal, because macOS asks for access to removable media for every title when MakeMKV itself reads the disc. Give Terminal Full Disk Access once (System Settings → Privacy & Security). Close the MakeMKV app while ripping. Each finished disc is ejected; Ctrl+C in Terminal stops.")
+                Text("Choose File → Start MakeMKV in Terminal… (⇧⌘R). Ripping runs in Terminal, because macOS asks for access to removable media for every title when MakeMKV itself reads the disc. Give Terminal Full Disk Access once (System Settings → Privacy & Security). Close the MakeMKV app while ripping. Each finished disc is ejected; Ctrl+C in Terminal stops.")
             }
         }
         .formStyle(.grouped)

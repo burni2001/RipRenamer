@@ -40,7 +40,7 @@ struct ContentView: View {
             }
             StatusBar()
         }
-        .toolbar { toolbar }
+        .toolbar(id: "main") { toolbar }
         .dropDestination(for: URL.self) { urls, _ in
             guard let folder = urls.first(where: \.hasDirectoryPath) ?? urls.first?.deletingLastPathComponent()
             else { return false }
@@ -255,15 +255,23 @@ struct ContentView: View {
     }
 
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
+    private var toolbar: some CustomizableToolbarContent {
+        // Two halves: a toolbar builder takes at most 10 items.
+        leadingToolbarItems
+        trailingToolbarItems
+    }
+
+    @ToolbarContentBuilder
+    private var leadingToolbarItems: some CustomizableToolbarContent {
+        ToolbarItem(id: "folder") {
             Button {
                 chooseFolder()
             } label: {
                 ActionIcon(title: "Folder", icon: "folder")
             }
             .help("Scan a different folder")
-
+        }
+        ToolbarItem(id: "scan") {
             let stopScan = model.isScanning && model.canStop
             Button {
                 if stopScan { model.stop() } else { model.startScan(settings: settings) }
@@ -274,8 +282,8 @@ struct ContentView: View {
             .keyboardShortcut(stopScan ? KeyboardShortcut(".", modifiers: .command) : nil)
             .help(stopScan ? "Stop the scan (⌘.)" : model.isScanning ? "A scan is running" : "Scan the inbox folder (⌘R)")
         }
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-        ToolbarItemGroup(placement: .primaryAction) {
+        groupSpacer("spacer.scan")
+        ToolbarItem(id: "match") {
             let stopMatch = model.isMatching && model.canStop
             Button {
                 if stopMatch { model.stop() } else {
@@ -292,7 +300,8 @@ struct ContentView: View {
                   : model.hasMatchableItems
                   ? "Look up movies on TMDB and episodes on TheTVDB. Files matched before are kept (Option-click: match all again)"
                   : "Scan a folder with movies or episodes first. Right-click a file to set its type.")
-
+        }
+        ToolbarItem(id: "mode") {
             Menu {
                 Picker("Apply mode", selection: Bindable(settings).moveToLibrary) {
                     Text("Rename only").tag(false)
@@ -304,8 +313,8 @@ struct ContentView: View {
             }
             .help("What Apply does: rename only, or rename and move into the library")
         }
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-        ToolbarItemGroup(placement: .primaryAction) {
+        groupSpacer("spacer.match")
+        ToolbarItem(id: "undo") {
             Button {
                 Task { await model.undoLast(settings: settings) }
             } label: {
@@ -313,7 +322,8 @@ struct ContentView: View {
             }
             .disabled(!model.canUndo || model.isScanning || model.isApplying)
             .help(model.canUndo ? "Undo the last rename run" : "Nothing to undo")
-
+        }
+        ToolbarItem(id: "report") {
             Menu {
                 Button("Copy Report of Unrecognized Files") { model.copyReport(scope: .needsAttention, settings: settings) }
                 Button("Copy Report of All Files") { model.copyReport(scope: .everything, settings: settings) }
@@ -326,8 +336,12 @@ struct ContentView: View {
             .help(model.items.isEmpty ? "Scan a folder first"
                   : "Copy a text report of the files that weren't recognized, to paste into the chat")
         }
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-        ToolbarItemGroup(placement: .primaryAction) {
+    }
+
+    @ToolbarContentBuilder
+    private var trailingToolbarItems: some CustomizableToolbarContent {
+        groupSpacer("spacer.undo")
+        ToolbarItem(id: "apply") {
             Button {
                 confirmApply = true
             } label: {
@@ -339,8 +353,8 @@ struct ContentView: View {
                   ? "Rename the checked files and move them into the library"
                   : "Rename the checked files"))
         }
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
-        ToolbarItemGroup(placement: .primaryAction) {
+        groupSpacer("spacer.apply")
+        ToolbarItem(id: "library") {
             Button {
                 if LibraryModel.shared.chooseFolder(settings: settings) { openWindow(id: LibraryWindow.id) }
             } label: {
@@ -348,9 +362,11 @@ struct ContentView: View {
             }
             .disabled(LibraryModel.shared.isWorking)
             .help("Rename movies and series in your library (⇧⌘L)")
+        }
+        ToolbarItem(id: "rip") {
             RipToolbarItem()
         }
-        ToolbarItem(placement: .primaryAction) {
+        ToolbarItem(id: "details") {
             Button {
                 withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .default) { showInspector.toggle() }
             } label: {
@@ -358,6 +374,12 @@ struct ContentView: View {
             }
             .help("Show or hide the details panel")
         }
+    }
+
+    /// Gap between the default button groups (macOS 26+; older systems show the buttons in one row).
+    @ToolbarContentBuilder
+    private func groupSpacer(_ id: String) -> some CustomizableToolbarContent {
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
     }
 
     private func chooseFolder() {
