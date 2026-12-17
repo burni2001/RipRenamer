@@ -1233,14 +1233,8 @@ final class ScanModel {
         if let proposal = episodeProposals[item.url] {
             guard let group = seriesGroups[proposal.groupKey], let series = group.selected,
                   let episode = episode(for: item) else { return nil }
-            if let secondID = proposal.secondEpisodeID, let second = group.episodes.first(where: { $0.id == secondID }) {
-                // "Children of the Gods (1)" + "(2)": one title without the part number.
-                let title = episode.name.map { $0.replacingOccurrences(of: #"\s*\(\d+\)\s*$"#, with: "", options: .regularExpression) }
-                return nameBuilder.episodeName(series: series.name, year: series.year, season: episode.season,
-                                               episode: episode.number, endEpisode: second.number, title: title, quality: quality)
-            }
-            return nameBuilder.episodeName(series: series.name, year: series.year, season: episode.season,
-                                           episode: episode.number, title: episode.name, quality: quality)
+            let second = proposal.secondEpisodeID.flatMap { id in group.episodes.first { $0.id == id } }
+            return nameBuilder.episodeName(series: series, episode: episode, second: second, quality: quality)
         }
         guard let proposal = proposals[item.url], let movie = proposal.selected else { return nil }
         return nameBuilder.movieName(title: movie.title, year: movie.year,

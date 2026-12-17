@@ -243,6 +243,20 @@ import Testing
                 == Self.fullName + "-boe.mkv")
     }
 
+    /// Regression: a movie named and placed by the rip flow stays unchanged.
+    @Test func ripNamedMovieStaysUnchanged() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (edition, info) in [(nil, Self.fullHD), ("Directors.Cut", Self.dvd)] as [(String?, MediaInfo)] {
+            let name = builder.movieName(title: Self.matrix.title, year: Self.matrix.year, edition: edition, quality: Quality(info))
+            let folder = builder.movieFolder(name: name, tmdbID: Self.matrix.id)
+            let video = makeFile("\(folder)/\(name).mkv")
+            let movie = recognized(LibraryMovie(video: video, folder: video.deletingLastPathComponent(),
+                                                parsed: MovieNameParser.parse(file: name, folder: folder)), info: info)
+            let planned = LibraryRenamer.plan([movie], builder: builder)[0]
+            #expect(planned.status == .unchanged, "\(name) → \(planned.newFileName ?? "-")")
+        }
+    }
+
     @Test func ownCorrectNameIsUnchanged() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let name = Self.fullName + "-boe"

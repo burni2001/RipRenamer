@@ -106,6 +106,9 @@ public struct LibrarySeries: Identifiable, Sendable, Equatable {
     /// Why a season uses its order, and seasons whose order is not clear.
     public var orderNotes: [Int: String] = [:]
     public var unsureSeasons: Set<Int> = []
+    /// Episode titles per TheTVDB language ("deu", "eng") by episode ID. Each file gets its title in the
+    /// language of its own audio, as when it was ripped, even when the series mixes German and English files.
+    public var titles: [String: [Int: String]] = [:]
     public var skipped = false
 
     public init(folder: URL, renameFolder: Bool, name: String, year: Int?, tvdbID: Int?) {
@@ -298,7 +301,8 @@ public enum LibrarySeriesRenamer {
     /// ("dvd", "default" or "season:N"); otherwise the files decide: an episode number only one order has,
     /// or old titles in the names that fit one order better. Unclear seasons use the aired order and are marked.
     public static func chooseOrder(season: Int, files: [ParsedEpisodeName], setting: EpisodeOrder, remembered: String?,
-                                   aired: [EpisodeInfo], dvd: [EpisodeInfo]?) -> (episodes: [EpisodeInfo], note: String?, unsure: Bool) {
+                                   aired: [EpisodeInfo], dvd: [EpisodeInfo]?,
+                                   otherTitles: [Int: [String]] = [:]) -> (episodes: [EpisodeInfo], note: String?, unsure: Bool) {
         if setting == .dvd, let dvd { return (dvd, "Episode order: DVD (Settings)", false) }
         if setting == .aired { return (aired, nil, false) }
         if let remembered {
@@ -324,7 +328,7 @@ public enum LibrarySeriesRenamer {
             files.filter { file in
                 guard let hint = file.titleHint, let number = file.episode,
                       let episode = list.first(where: { $0.season == season && $0.number == number }) else { return false }
-                return episode.allNames.contains { MovieMatcher.similarity(hint, $0) >= 0.6 }
+                return (episode.allNames + (otherTitles[episode.id] ?? [])).contains { MovieMatcher.similarity(hint, $0) >= 0.6 }
             }.count
         }
         let airedHits = hits(aired), dvdHits = hits(dvd)
@@ -454,13 +458,10 @@ public enum LibrarySeriesRenamer {
                 entry.problems.append(String(format: "No episode S%02dE%02d on TheTVDB", season, number))
                 return entry
             }
-            var end: Int?
-            var title = episode.name
+            var second: EpisodeInfo?
             if let last = entry.parsed.endEpisode {
-                if list.contains(where: { $0.season == season && $0.number == last }) {
-                    end = last
-                    // "Children of the Gods (1)" + "(2)": one title without the part number.
-                    title = title.map { $0.replacingOccurrences(of: #"\s*\(\d+\)\s*$"#, with: "", options: .regularExpression) }
+                if let found = list.first(where: { $0.season == season && $0.number == last }) {
+                    second = found
                 } else {
                     entry.problems.append(String(format: "No episode S%02dE%02d on TheTVDB", season, last))
                     sure = false
@@ -480,8 +481,9 @@ public enum LibrarySeriesRenamer {
                 builder.tag = group
                 builder.options.releaseTag = true
             }
-            let name = builder.episodeName(series: SeriesMatcher.splitYear(candidate.name).0, year: candidate.year,
-                                           season: season, episode: number, endEpisode: end, title: title, quality: quality)
+            // The title in the language of this file's audio, the same choice the rip flow makes.
+            let title = series.titles[SeriesMatcher.language(for: Quality(info))]?[episode.id]
+            let name = builder.episodeName(series: candidate, episode: episode, second: second, title: title, quality: quality)
             let ext = entry.url.pathExtension
             entry.newName = name + (ext.isEmpty ? "" : "." + ext)
             entry.operations = FilePlanner.operations(for: entry.url, name: name, in: entry.url.deletingLastPathComponent(),

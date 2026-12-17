@@ -250,6 +250,7 @@ final class LibraryModel {
                 current.episodes = show.episodes
                 current.orderNotes = show.orderNotes
                 current.unsureSeasons = show.unsureSeasons
+                current.titles = show.titles
                 current.notes += show.notes.filter { !current.notes.contains($0) }
                 setSeries(current)
             }
@@ -257,11 +258,24 @@ final class LibraryModel {
         let files = entries.filter { $0.kind == .episode && LibraryRenamer.key($0.seriesFolder) == LibraryRenamer.key(folder) }
         let quality = files.compactMap(\.info).first.map(Quality.init)
         let language = SeriesMatcher.language(for: quality)
+        // Titles in every language the files need: each file is named in its own audio's language.
+        let languages = Set(files.compactMap(\.info).map { SeriesMatcher.language(for: Quality($0)) }).union([language])
+        show.titles = [:]
         show.episodes = [:]
         show.orderNotes = [:]
         show.unsureSeasons = []
         do {
             var aired = try await database.episodes(seriesID: candidate.id, order: .aired, language: language)
+            show.titles[language] = Dictionary(aired.compactMap { e in e.name.map { (e.id, $0) } }, uniquingKeysWith: { a, _ in a })
+            for other in languages where other != language {
+                if let list = try? await database.episodes(seriesID: candidate.id, order: .aired, language: other) {
+                    show.titles[other] = Dictionary(list.compactMap { e in e.name.map { (e.id, $0) } }, uniquingKeysWith: { a, _ in a })
+                }
+            }
+            var otherTitles: [Int: [String]] = [:]
+            for (lang, titles) in show.titles where lang != language {
+                for (id, title) in titles { otherTitles[id, default: []].append(title) }
+            }
             if settings.numberByTMDB, !settings.tmdbKey.isEmpty,
                let tmdb = try? await TMDBClient(key: settings.tmdbKey).series(tvdbID: candidate.id, seasons: []),
                !tmdb.episodes.isEmpty {
@@ -281,7 +295,8 @@ final class LibraryModel {
                     }
                     let chosen = LibrarySeriesRenamer.chooseOrder(
                         season: season, files: files.map(\.parsed).filter { $0.season == season },
-                        setting: settings.episodeOrder, remembered: remembered, aired: aired, dvd: dvd)
+                        setting: settings.episodeOrder, remembered: remembered, aired: aired, dvd: dvd,
+                        otherTitles: otherTitles)
                     show.episodes[season] = chosen.episodes.filter { $0.season == season }
                     if let note = chosen.note { show.orderNotes[season] = note }
                     if chosen.unsure { show.unsureSeasons.insert(season) }

@@ -226,6 +226,37 @@ import Testing
         #expect(unknownID.selectedID == 99 && unknownID.confidence < Classifier.askThreshold && !unknownID.notes.isEmpty)
     }
 
+    /// Regression: files named by the rip flow must stay unchanged, also in a series that mixes
+    /// English-only files (sorted first) with German rips.
+    @Test func ripNamedEpisodesStayUnchanged() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let show = SeriesCandidate(id: 78804, name: "Doctor Who", year: 2005)
+        let english = MediaInfo(duration: 45 * 60, video: [VideoTrack(codec: "h264", width: 1920, height: 1080)],
+                                audio: [AudioTrack(codec: "ac3", channels: 6, language: "eng")])
+        let airedEN = [EpisodeInfo(id: 1, season: 1, number: 1, name: "Rose"),
+                       EpisodeInfo(id: 2, season: 1, number: 2, name: "The End of the World (1)"),
+                       EpisodeInfo(id: 3, season: 1, number: 3, name: "The End of the World (2)")]
+        let titlesDE = [1: "Rose", 2: "Das Ende der Welt (1)", 3: "Das Ende der Welt (2)"]
+        // The rip flow: German file gets the German title; an older English file has the English one.
+        let ripDE = builder.episodeName(series: show, episode: EpisodeInfo(id: 2, season: 1, number: 2, name: "Das Ende der Welt (1)"),
+                                        second: airedEN[2], quality: Quality(Self.info))
+        let oldEN = builder.episodeName(series: show, episode: airedEN[0], quality: Quality(english))
+        let folder = "Doctor Who (2005) [tvdbid-78804]/Season 1"
+        makeFile("\(folder)/\(ripDE).mkv")
+        makeFile("\(folder)/\(oldEN).mkv")
+        let found = LibrarySeriesRenamer.discover(root: root)
+        var (series, entries) = recognized(found, seasons: [1: airedEN])
+        series[0].titles = ["eng": Dictionary(uniqueKeysWithValues: airedEN.map { ($0.id, $0.name!) }), "deu": titlesDE]
+        entries = entries.map { entry in
+            var entry = entry
+            if entry.url.lastPathComponent.hasPrefix(oldEN) { entry.info = english }
+            return entry
+        }
+        let planned = LibrarySeriesRenamer.plan(series: series, entries: entries, builder: builder)
+        #expect(planned.allSatisfy { $0.status == .unchanged },
+                "\(planned.filter { $0.status != .unchanged }.map { ($0.url.lastPathComponent, $0.newName ?? "-") })")
+    }
+
     @Test func caseOnlySeasonFolder() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         makeFile("Show (2005) [tvdbid-1]/season 1/Show.2005.S01E01.A.\(Self.quality)-boe.mkv")
