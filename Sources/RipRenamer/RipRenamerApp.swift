@@ -60,6 +60,9 @@ struct RipRenamerApp: App {
                     .disabled(model.isScanning)
                 Button("Rematch All") { model.startMatch(settings: settings, rematchAll: true) }
                     .disabled(model.isScanning || model.isMatching || !model.hasMatchableItems)
+                Button("Stop") { model.stop() }
+                    .keyboardShortcut(".", modifiers: .command)
+                    .disabled(!((model.isScanning || model.isMatching) && model.canStop))
             }
         }
 

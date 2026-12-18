@@ -15,6 +15,8 @@ struct ContentView: View {
     @State private var sortOrder = [ColumnComparator(column: .file)]
     @State private var columnCustomization = TableColumnCustomization<ScanItem>()
     @State private var confirmApply = false
+    @State private var ripMonitor = RipMonitor.shared
+    @AppStorage("makemkvconPath") private var makemkvconPath = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,7 +42,8 @@ struct ContentView: View {
             }
             StatusBar()
         }
-        .toolbar(id: "main") { toolbar }
+        .background(MainToolbarHost(state: toolbarState, actions: toolbarActions))
+        .task { await ripMonitor.poll() }
         .dropDestination(for: URL.self) { urls, _ in
             guard let folder = urls.first(where: \.hasDirectoryPath) ?? urls.first?.deletingLastPathComponent()
             else { return false }
@@ -254,137 +257,64 @@ struct ContentView: View {
         return nil
     }
 
-    @ToolbarContentBuilder
-    private var toolbar: some CustomizableToolbarContent {
-        // Keep the item list and order stable: macOS resets the user's customization when the default items change.
-        // Two halves: a toolbar builder takes at most 10 items.
-        leadingToolbarItems
-        trailingToolbarItems
+    private var toolbarState: MainToolbarState {
+        let stopScan = model.isScanning && model.canStop
+        let stopMatch = model.isMatching && model.canStop
+        let ripAvailable = RipLauncher.locate(override: makemkvconPath) != nil
+        return MainToolbarState(
+            stopScan: stopScan,
+            scanEnabled: !(model.isScanning && !model.canStop),
+            scanHelp: stopScan ? "Stop the scan (⌘.)" : model.isScanning ? "A scan is running" : "Scan the inbox folder (⌘R)",
+            stopMatch: stopMatch,
+            matchEnabled: stopMatch ? true : !(model.isMatching || model.isScanning || !model.hasMatchableItems),
+            matchHighlighted: matchIsNext && !stopMatch,
+            matchHelp: stopMatch ? "Stop matching (⌘.)" : model.isMatching ? "Matching is running"
+                : model.hasMatchableItems
+                ? "Look up movies on TMDB and episodes on TheTVDB. Files matched before are kept (Option-click: match all again)"
+                : "Scan a folder with movies or episodes first. Right-click a file to set its type.",
+            moveToLibrary: settings.moveToLibrary,
+            undoEnabled: model.canUndo && !model.isScanning && !model.isApplying,
+            undoHelp: model.canUndo ? "Undo the last rename run" : "Nothing to undo",
+            reportEnabled: !model.items.isEmpty,
+            reportHelp: model.items.isEmpty ? "Scan a folder first"
+                : "Copy a text report of the files that weren't recognized, to paste into the chat",
+            applyEnabled: applyDisabledReason == nil,
+            applyHighlighted: applyDisabledReason == nil && !matchIsNext,
+            applyHelp: applyDisabledReason ?? (settings.moveToLibrary
+                ? "Rename the checked files and move them into the library"
+                : "Rename the checked files"),
+            libraryEnabled: !LibraryModel.shared.isWorking,
+            ripAvailable: ripAvailable,
+            ripRunning: ripMonitor.isRunning,
+            ripStopping: ripMonitor.isStopping)
     }
 
-    @ToolbarContentBuilder
-    private var leadingToolbarItems: some CustomizableToolbarContent {
-        ToolbarItem(id: "folder", placement: .navigation) {
-            Button {
-                chooseFolder()
-            } label: {
-                ActionIcon(title: "Folder", icon: "folder")
-            }
-            .help("Scan a different folder")
-        }
-        ToolbarItem(id: "scan", placement: .navigation) {
-            let stopScan = model.isScanning && model.canStop
-            Button {
-                if stopScan { model.stop() } else { model.startScan(settings: settings) }
-            } label: {
-                ActionIcon(title: stopScan ? "Stop" : "Scan", icon: stopScan ? "stop.fill" : "arrow.clockwise")
-            }
-            .disabled(model.isScanning && !model.canStop)
-            .keyboardShortcut(stopScan ? KeyboardShortcut(".", modifiers: .command) : nil)
-            .help(stopScan ? "Stop the scan (⌘.)" : model.isScanning ? "A scan is running" : "Scan the inbox folder (⌘R)")
-        }
-        flexibleSpace
-        ToolbarItem(id: "match") {
-            let stopMatch = model.isMatching && model.canStop
-            Button {
-                if stopMatch { model.stop() } else {
-                    // Option-click: look at every file again, not only the new ones.
-                    model.startMatch(settings: settings, rematchAll: NSEvent.modifierFlags.contains(.option))
+    private var toolbarActions: MainToolbarActions {
+        MainToolbarActions(
+            chooseFolder: { chooseFolder() },
+            scan: {
+                if model.isScanning && model.canStop { model.stop() } else { model.startScan(settings: settings) }
+            },
+            match: { rematchAll in
+                if model.isMatching && model.canStop { model.stop() } else {
+                    model.startMatch(settings: settings, rematchAll: rematchAll)
                 }
-            } label: {
-                ActionIcon(title: stopMatch ? "Stop" : "Match", icon: stopMatch ? "stop.fill" : "wand.and.stars",
-                           highlighted: matchIsNext && !stopMatch)
-            }
-            .disabled(stopMatch ? false : model.isMatching || model.isScanning || !model.hasMatchableItems)
-            .keyboardShortcut(stopMatch ? KeyboardShortcut(".", modifiers: .command) : nil)
-            .help(stopMatch ? "Stop matching (⌘.)" : model.isMatching ? "Matching is running"
-                  : model.hasMatchableItems
-                  ? "Look up movies on TMDB and episodes on TheTVDB. Files matched before are kept (Option-click: match all again)"
-                  : "Scan a folder with movies or episodes first. Right-click a file to set its type.")
-        }
-        ToolbarItem(id: "mode") {
-            Menu {
-                Picker("Apply mode", selection: Bindable(settings).moveToLibrary) {
-                    Text("Rename only").tag(false)
-                    Text("Rename and move to library").tag(true)
-                }
-                .pickerStyle(.inline)
-            } label: {
-                ActionIcon(title: "Mode", icon: "slider.horizontal.3")
-            }
-            .help("What Apply does: rename only, or rename and move into the library")
-        }
-        ToolbarItem(id: "undo") {
-            Button {
-                Task { await model.undoLast(settings: settings) }
-            } label: {
-                ActionIcon(title: "Undo", icon: "arrow.uturn.backward")
-            }
-            .disabled(!model.canUndo || model.isScanning || model.isApplying)
-            .help(model.canUndo ? "Undo the last rename run" : "Nothing to undo")
-        }
-        ToolbarItem(id: "report") {
-            Menu {
-                Button("Copy Report of Unrecognized Files") { model.copyReport(scope: .needsAttention, settings: settings) }
-                Button("Copy Report of All Files") { model.copyReport(scope: .everything, settings: settings) }
-            } label: {
-                ActionIcon(title: "Report", icon: "doc.on.clipboard")
-            } primaryAction: {
-                model.copyReport(scope: .needsAttention, settings: settings)
-            }
-            .disabled(model.items.isEmpty)
-            .help(model.items.isEmpty ? "Scan a folder first"
-                  : "Copy a text report of the files that weren't recognized, to paste into the chat")
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var trailingToolbarItems: some CustomizableToolbarContent {
-        fixedSpace
-        ToolbarItem(id: "apply") {
-            Button {
-                confirmApply = true
-            } label: {
-                ActionIcon(title: settings.moveToLibrary ? "Move" : "Rename", icon: "checkmark.circle.fill",
-                           highlighted: applyDisabledReason == nil && !matchIsNext)
-            }
-            .disabled(applyDisabledReason != nil)
-            .help(applyDisabledReason ?? (settings.moveToLibrary
-                  ? "Rename the checked files and move them into the library"
-                  : "Rename the checked files"))
-        }
-        ToolbarItem(id: "library") {
-            Button {
+            },
+            setMoveToLibrary: { settings.moveToLibrary = $0 },
+            undo: { Task { await model.undoLast(settings: settings) } },
+            copyReport: { model.copyReport(scope: $0 ? .everything : .needsAttention, settings: settings) },
+            apply: { confirmApply = true },
+            library: {
                 if LibraryModel.shared.chooseFolder(settings: settings) { openWindow(id: LibraryWindow.id) }
-            } label: {
-                ActionIcon(title: "Library", icon: "books.vertical")
-            }
-            .disabled(LibraryModel.shared.isWorking)
-            .help("Rename movies and series in your library (⇧⌘L)")
-        }
-        ToolbarItem(id: "rip") {
-            RipToolbarItem()
-        }
-        ToolbarItem(id: "details") {
-            Button {
+            },
+            startRip: {
+                RipLauncher.start(inbox: settings.inboxFolder)
+                Task { try? await Task.sleep(for: .seconds(1)); await ripMonitor.refresh() }
+            },
+            stopRip: { ripMonitor.stop() },
+            toggleDetails: {
                 withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .default) { showInspector.toggle() }
-            } label: {
-                ActionIcon(title: "Details", icon: "sidebar.right")
-            }
-            .help("Show or hide the details panel")
-        }
-    }
-
-    /// Pushes Folder and Scan to the left (macOS 26+; older systems keep one row).
-    @ToolbarContentBuilder
-    private var flexibleSpace: some CustomizableToolbarContent {
-        if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
-    }
-
-    /// The one fixed space of the default set; it also puts "Space" into the Customize Toolbar palette.
-    @ToolbarContentBuilder
-    private var fixedSpace: some CustomizableToolbarContent {
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+            })
     }
 
     private func chooseFolder() {
