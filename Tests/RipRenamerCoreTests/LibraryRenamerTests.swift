@@ -393,6 +393,13 @@ import Testing
         let guessed = LibraryRenamer.plan([movie], builder: builder)[0]
         #expect(guessed.newFileName == "Death.Proof.2007.German.DL.1080p.BluRay.AVC.DTS-HD.MA.5.1-boe.mkv")
         #expect(guessed.status == .check)
+        // Source "None": source and REMUX left out, nothing guessed, noted as set by hand.
+        movie.sourceOverride = ""
+        movie.remuxOverride = nil
+        let noSource = LibraryRenamer.plan([movie], builder: builder)[0]
+        #expect(noSource.newFileName == "Death.Proof.2007.German.DL.1080p.AVC.DTS-HD.MA.5.1-boe.mkv")
+        #expect(noSource.status == .rename)
+        #expect(LibraryRenamer.report([noSource], root: nil).contains("set by hand: no source"))
     }
 
     /// Own untouched disc rips get REMUX like the rip flow's names; encodes and other groups keep their name.

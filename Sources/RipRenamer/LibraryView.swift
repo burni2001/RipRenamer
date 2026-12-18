@@ -223,6 +223,9 @@ struct LibraryView: View {
                     set: { _ in model.setSource(source, for: ids, settings: settings) }))
             }
             Button("Custom…") { askForSource(ids, current: chosenSources.first?.source) }
+            Toggle("None", isOn: Binding(
+                get: { !chosenSources.isEmpty && chosenSources.allSatisfy { $0.source == "" } },
+                set: { _ in model.removeSource(for: ids, settings: settings) }))
             Divider()
             Toggle("REMUX", isOn: Binding(
                 get: { !chosenSources.isEmpty && chosenSources.allSatisfy(\.remux) },
