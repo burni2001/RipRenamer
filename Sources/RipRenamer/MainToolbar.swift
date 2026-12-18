@@ -227,7 +227,7 @@ final class MainToolbarController: NSObject, NSToolbarDelegate {
     private func set(_ item: NSToolbarItem, label: String, palette: String? = nil, symbol: String, help: String,
                      enabled: Bool, color: NSColor? = nil) {
         var image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        if let color, let tinted = image?.withSymbolConfiguration(.init(paletteColors: [color])) {
+        if let color, let tinted = image?.withSymbolConfiguration(.init(paletteColors: [.white, color])) {
             image = tinted
         }
         if item.label != label { item.label = label }
