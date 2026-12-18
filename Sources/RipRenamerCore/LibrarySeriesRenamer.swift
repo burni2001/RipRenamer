@@ -528,7 +528,7 @@ public enum LibrarySeriesRenamer {
                 let relative = root.map { LibraryRenamer.relativePath(entry.url, to: $0) } ?? entry.url.lastPathComponent
                 lines.append("  \(mark) \(entry.status.rawValue.uppercased()): \(relative.isEmpty ? entry.url.lastPathComponent : relative)")
                 if let new = entry.newName, new != entry.url.lastPathComponent { lines.append("        → \(new)") }
-                let manual = [entry.sourceOverride.map { "source \($0)" },
+                let manual = [entry.sourceOverride.map { $0.isEmpty ? "no source" : "source \($0)" },
                               entry.remuxOverride.map { $0 ? "REMUX" : "no REMUX" },
                               entry.tagOverride.map { "tag: \($0.label)" }].compactMap { $0 }
                 if !manual.isEmpty { lines.append("        set by hand: " + manual.joined(separator: ", ")) }

@@ -432,6 +432,17 @@ final class LibraryModel {
         })
     }
 
+    /// Leaves source and REMUX out of the new name.
+    func removeSource(for ids: Set<URL>, settings: AppSettings) {
+        update(ids, settings: settings, {
+            $0.sourceOverride = ""
+            $0.remuxOverride = nil
+        }, episodes: {
+            $0.sourceOverride = ""
+            $0.remuxOverride = nil
+        })
+    }
+
     func setRemux(_ remux: Bool, for ids: Set<URL>, settings: AppSettings) {
         update(ids, settings: settings, { $0.remuxOverride = remux }, episodes: { $0.remuxOverride = remux })
     }

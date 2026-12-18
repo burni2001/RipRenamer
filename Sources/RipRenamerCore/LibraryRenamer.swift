@@ -131,6 +131,8 @@ public enum MovieNameParser {
     /// always names those REMUX. Someone else's release keeps what its name says.
     public static func remux(override: Bool?, source: String?, parsed remux: Bool, encoded: Bool,
                              group: String?, builder: SceneNameBuilder) -> Bool {
+        // No source in the name (set by hand): no REMUX either.
+        if source?.isEmpty == true { return false }
         if let override { return override }
         guard let source else { return true }
         let own = group.map { LibraryRenamer.isOwnTag($0, builder: builder) } ?? true
@@ -249,7 +251,8 @@ public struct LibraryMovie: Identifiable, Sendable, Equatable {
     /// What recognition found out, e.g. "No TMDB match".
     public var notes: [String] = []
     public var skipped = false
-    /// Source set by the user (scene form, e.g. "HD.DVD"); nil uses the one from the old name.
+    /// Source set by the user (scene form, e.g. "HD.DVD"); "" leaves source and REMUX out of the name,
+    /// nil uses the one from the old name.
     public var sourceOverride: String?
     /// REMUX set by the user; nil uses the old name (or REMUX when the source had to be guessed).
     public var remuxOverride: Bool?
@@ -659,7 +662,7 @@ public enum LibraryRenamer {
                          + (p.edition.map { ", edition \($0)" } ?? "") + (p.source.map { ", \($0)" } ?? "")
                          + (p.remux ? ", REMUX" : "") + (p.group.map { ", group \($0)" } ?? "")
                          + (p.tmdbID.map { ", tmdbid \($0)" } ?? ""))
-            let manual = [movie.sourceOverride.map { "source \($0)" },
+            let manual = [movie.sourceOverride.map { $0.isEmpty ? "no source" : "source \($0)" },
                           movie.remuxOverride.map { $0 ? "REMUX" : "no REMUX" },
                           movie.editionOverride.map { $0.isEmpty ? "no edition" : "edition \($0)" },
                           movie.tagOverride.map { "tag: \($0.label)" }].compactMap { $0 }
