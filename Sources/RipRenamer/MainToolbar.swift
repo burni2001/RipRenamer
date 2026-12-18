@@ -153,6 +153,8 @@ final class MainToolbarController: NSObject, NSToolbarDelegate {
             item.action = #selector(itemClicked(_:))
         }
         item.isBordered = true
+        // Folder and Scan sit left of the window title, like before.
+        item.isNavigational = id == ID.folder || id == ID.scan
         item.autovalidates = false
         configure(item)
         if flag { items[id, default: []].append(item) }
