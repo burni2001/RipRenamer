@@ -75,10 +75,14 @@ struct LibraryView: View {
             .width(min: 200, ideal: 340)
             TableColumn("New Name") { (movie: LibraryMovie) in
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(movie.newFileName ?? "–")
-                        .foregroundStyle(movie.newFileName == movie.video.lastPathComponent ? Color.secondary : Color.primary)
+                    if let name = movie.newFileName, name != movie.video.lastPathComponent {
+                        ChangedName(old: movie.video.lastPathComponent, new: name)
+                    } else {
+                        Text(movie.newFileName ?? "–").foregroundStyle(.secondary)
+                    }
                     if let op = movie.folderOperation {
-                        Text(op.destination.lastPathComponent + "/").font(.caption).foregroundStyle(.secondary)
+                        ChangedName(old: op.source.lastPathComponent, new: op.destination.lastPathComponent, suffix: "/")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .help(movie.newFileName ?? "")
@@ -153,9 +157,14 @@ struct LibraryView: View {
             }
             .width(min: 220, ideal: 360)
             TableColumn("New Name") { (entry: LibraryEntry) in
-                Text(entry.newName ?? "–")
-                    .foregroundStyle(entry.newName == entry.url.lastPathComponent ? Color.secondary : Color.primary)
-                    .help(entry.newName ?? "")
+                Group {
+                    if let name = entry.newName, name != entry.url.lastPathComponent {
+                        ChangedName(old: entry.url.lastPathComponent, new: name)
+                    } else {
+                        Text(entry.newName ?? "–").foregroundStyle(.secondary)
+                    }
+                }
+                .help(entry.newName ?? "")
             }
             .width(min: 200, ideal: 400)
             TableColumn("Confidence") { (entry: LibraryEntry) in
@@ -239,6 +248,28 @@ struct LibraryView: View {
         }
         .disabled(chosen.isEmpty)
         }
+        let chosenTags = model.tags(of: ids)
+        Menu("Release Tag") {
+            tagToggle("Automatic", nil, chosenTags, ids)
+            tagToggle(settings.releaseTag.isEmpty ? "Use My Tag" : "Use My Tag (\(settings.releaseTag))", .mine, chosenTags, ids)
+            tagToggle("Keep Original", .keepOriginal, chosenTags, ids)
+            tagToggle("None", .noTag, chosenTags, ids)
+            Divider()
+            let customs = chosenTags.compactMap { tag -> String? in
+                if case .custom(let text) = tag { return text } else { return nil }
+            }
+            let allCustom = !chosenTags.isEmpty && customs.count == chosenTags.count
+            let sameCustom = allCustom && Set(customs).count == 1 ? customs.first : nil
+            Toggle(sameCustom.map { "Custom (\($0))…" } ?? "Custom…", isOn: Binding(
+                get: { allCustom },
+                set: { _ in askForTag(ids, current: sameCustom) }))
+        }
+        .disabled(chosenTags.isEmpty)
+        Divider()
+        Button("Check All") { model.setAllIncluded(true) }
+            .disabled(model.isEmpty)
+        Button("Uncheck All") { model.setAllIncluded(false) }
+            .disabled(model.isEmpty)
         Divider()
         let allSkipped = !ids.isEmpty && ids.allSatisfy { model.isSkipped($0) }
         Button(allSkipped ? "Don't Skip" : "Skip") { model.setSkipped(!allSkipped, for: ids, settings: settings) }
@@ -288,6 +319,23 @@ struct LibraryView: View {
                              value: current?.replacingOccurrences(of: ".", with: " ") ?? ""),
               !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         model.setSource(text, for: ids, settings: settings)
+    }
+
+    private func tagToggle(_ title: String, _ choice: ReleaseTagChoice?, _ chosen: [ReleaseTagChoice?],
+                           _ ids: Set<URL>) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { !chosen.isEmpty && chosen.allSatisfy { $0 == choice } },
+            set: { _ in model.setTag(choice, for: ids, settings: settings) }))
+    }
+
+    private func askForTag(_ ids: Set<URL>, current: String?) {
+        guard let text = ask("Custom Release Tag", info: "Letters and digits only, e.g. SPARKS. It is added after a dash.",
+                             value: current ?? "") else { return }
+        guard let tag = SceneNameBuilder.validTag(text) else {
+            model.errorMessage = "\"\(text)\" is not a valid release tag: use letters and digits only."
+            return
+        }
+        model.setTag(.custom(tag), for: ids, settings: settings)
     }
 
     private func askForEdition(_ ids: Set<URL>, current: String?) {
@@ -451,5 +499,27 @@ private struct StatusBadge: View {
         case .skipped: ("Skipped", .secondary)
         }
         Text(text).foregroundStyle(color)
+    }
+}
+
+/// A new name with the parts that differ from the old name in red.
+struct ChangedName: View {
+    let old: String
+    let new: String
+    var suffix = ""
+
+    var body: some View {
+        Text(attributed)
+    }
+
+    private var attributed: AttributedString {
+        var result = AttributedString()
+        for segment in NameDiff.segments(old: old, new: new) {
+            var part = AttributedString(segment.text)
+            if segment.changed { part.foregroundColor = .red }
+            result += part
+        }
+        result += AttributedString(suffix)
+        return result
     }
 }

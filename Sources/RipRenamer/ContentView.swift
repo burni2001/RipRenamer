@@ -207,6 +207,11 @@ struct ContentView: View {
             Divider()
             Button("Automatic Type") { model.setKind(nil, for: urls) }
             Divider()
+            Button("Check All") { model.setAllIncluded(true) }
+                .disabled(!model.hasCheckableItems)
+            Button("Uncheck All") { model.setAllIncluded(false) }
+                .disabled(!model.hasCheckableItems)
+            Divider()
             Button("Move to Trash") { model.moveToTrash(urls) }
                 .keyboardShortcut(.delete, modifiers: .command)
                 .disabled(!model.canTrash)
