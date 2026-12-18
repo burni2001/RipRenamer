@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Builds RipRenamer.app. "./build.sh install" also copies it to ~/Applications.
+# Builds RipRenamer.app and packs it into build/RipRenamer.zip and build/RipRenamer.dmg.
+# "./build.sh install" also copies the app to ~/Applications.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -8,8 +9,10 @@ SCRATCH="$HOME/Library/Caches/RipRenamer-build"
 swift build -c release --scratch-path "$SCRATCH"
 BIN="$(swift build -c release --scratch-path "$SCRATCH" --show-bin-path)/RipRenamer"
 
-APP="build/RipRenamer.app"
-rm -rf "$APP"
+# The app bundle is assembled in the cache too; only the zip and the disk image go to build/.
+APP="$SCRATCH/RipRenamer.app"
+rm -rf "$APP" build/RipRenamer.app
+mkdir -p build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/RipRenamer"
 # SwiftPM stamps the executable with SDK 15.0, which makes macOS 26+ run it in the old look (no Liquid
@@ -25,7 +28,7 @@ VERSION="$(tr -d '[:space:]' < VERSION)"
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 cp Resources/autorip.sh "$APP/Contents/Resources/"
 codesign --force --deep -s - "$APP"
-echo "Built: $PWD/$APP"
+echo "Built: $APP"
 
 rm -f build/RipRenamer.zip
 ditto -c -k --keepParent "$APP" build/RipRenamer.zip
