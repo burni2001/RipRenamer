@@ -215,7 +215,7 @@ final class MainToolbarController: NSObject, NSToolbarDelegate {
             let help = !s.ripAvailable ? "MakeMKV not found. Install it or set its path in Settings."
                 : s.ripStopping ? "Stopping…" : title
             set(item, label: title, palette: "MakeMKV", symbol: s.ripRunning ? "stop.circle.fill" : "opticaldisc", help: help,
-                enabled: s.ripAvailable && !s.ripStopping, color: s.ripRunning ? .systemRed : nil)
+                enabled: s.ripAvailable && !s.ripStopping, color: s.ripRunning ? .systemRed : .systemBlue)
         case ID.details:
             set(item, label: "Details", symbol: "sidebar.right", help: "Show or hide the details panel", enabled: true)
         default:
