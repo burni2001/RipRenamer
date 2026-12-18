@@ -28,11 +28,12 @@ final class LibraryModel {
     /// Movies still waiting for ffprobe and TMDB.
     var pending = Set<URL>()
 
-    /// Source, REMUX and edition set by hand, by video path. They survive a rescan.
+    /// Source, REMUX, edition and release tag set by hand, by video path. They survive a rescan.
     struct Manual: Equatable {
         var source: String?
         var remux: Bool?
         var edition: String?
+        var tag: ReleaseTagChoice?
     }
     @ObservationIgnored private var manual: [String: Manual] = [:]
     static let recentEditionsKey = "recentEditionTags"
@@ -134,6 +135,7 @@ final class LibraryModel {
                 movie.sourceOverride = set.source
                 movie.remuxOverride = set.remux
                 movie.editionOverride = set.edition
+                movie.tagOverride = set.tag
             }
             return movie
         }
@@ -193,6 +195,7 @@ final class LibraryModel {
             if let set = manual[entry.url.path] {
                 entry.sourceOverride = set.source
                 entry.remuxOverride = set.remux
+                entry.tagOverride = set.tag
             }
             return entry
         }
@@ -404,13 +407,14 @@ final class LibraryModel {
             change(&movies[index])
             let movie = movies[index]
             manual[movie.video.path] = Manual(source: movie.sourceOverride, remux: movie.remuxOverride,
-                                              edition: movie.editionOverride)
+                                              edition: movie.editionOverride, tag: movie.tagOverride)
         }
         if let episodes {
             for index in entries.indices where ids.contains(entries[index].id) && entries[index].kind == .episode {
                 episodes(&entries[index])
                 let entry = entries[index]
-                manual[entry.url.path] = Manual(source: entry.sourceOverride, remux: entry.remuxOverride)
+                manual[entry.url.path] = Manual(source: entry.sourceOverride, remux: entry.remuxOverride,
+                                                tag: entry.tagOverride)
             }
         }
         replan(settings: settings)
@@ -451,6 +455,28 @@ final class LibraryModel {
     }
 
     var recentEditions: [String] { UserDefaults.standard.stringArray(forKey: Self.recentEditionsKey) ?? [] }
+
+    /// nil goes back to the automatic rule.
+    func setTag(_ choice: ReleaseTagChoice?, for ids: Set<URL>, settings: AppSettings) {
+        update(ids, settings: settings, { $0.tagOverride = choice }, episodes: { $0.tagOverride = choice })
+    }
+
+    /// Release tag choices of the chosen movies and episodes, for the checkmarks in the menu.
+    func tags(of ids: Set<URL>) -> [ReleaseTagChoice?] {
+        movies.filter { ids.contains($0.id) }.map(\.tagOverride)
+            + entries.filter { ids.contains($0.id) && $0.kind == .episode }.map(\.tagOverride)
+    }
+
+    // MARK: - Check all
+
+    /// Checks or unchecks every checkable row the table shows ("Show changes only" respected).
+    func setAllIncluded(_ value: Bool) {
+        if mode == .movies {
+            RowChecking.setAll(value, in: &movies, visible: Set(visibleMovies.map(\.id)), pending: pending)
+        } else {
+            RowChecking.setAll(value, in: &entries, visible: Set(visibleEntries.map(\.id)), pending: pending)
+        }
+    }
 
     // MARK: - Rename and undo
 

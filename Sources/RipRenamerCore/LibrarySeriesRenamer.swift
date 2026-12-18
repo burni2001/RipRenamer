@@ -144,6 +144,7 @@ public struct LibraryEntry: Identifiable, Sendable, Equatable {
     public var info: MediaInfo?
     public var sourceOverride: String?
     public var remuxOverride: Bool?
+    public var tagOverride: ReleaseTagChoice?
     public var skipped = false
     public var include: Bool?
 
@@ -484,10 +485,7 @@ public enum LibrarySeriesRenamer {
             }
             var builder = builder
             if !entry.effectiveRemux(builder) { builder.remuxToken = "" }
-            if let group = entry.parsed.group, !LibraryRenamer.isOwnTag(group, builder: builder) {
-                builder.tag = group
-                builder.options.releaseTag = true
-            }
+            LibraryRenamer.applyTag(entry.tagOverride, group: entry.parsed.group, to: &builder)
             // The title in the language of this file's audio, the same choice the rip flow makes.
             let title = series.titles[SeriesMatcher.language(for: Quality(info))]?[episode.id]
             let name = builder.episodeName(series: candidate, episode: episode, second: second, title: title, quality: quality)
@@ -531,7 +529,8 @@ public enum LibrarySeriesRenamer {
                 lines.append("  \(mark) \(entry.status.rawValue.uppercased()): \(relative.isEmpty ? entry.url.lastPathComponent : relative)")
                 if let new = entry.newName, new != entry.url.lastPathComponent { lines.append("        → \(new)") }
                 let manual = [entry.sourceOverride.map { "source \($0)" },
-                              entry.remuxOverride.map { $0 ? "REMUX" : "no REMUX" }].compactMap { $0 }
+                              entry.remuxOverride.map { $0 ? "REMUX" : "no REMUX" },
+                              entry.tagOverride.map { "tag: \($0.label)" }].compactMap { $0 }
                 if !manual.isEmpty { lines.append("        set by hand: " + manual.joined(separator: ", ")) }
                 for problem in entry.problems { lines.append("        note: \(problem)") }
             }

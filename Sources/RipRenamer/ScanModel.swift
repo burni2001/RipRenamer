@@ -1213,6 +1213,17 @@ final class ScanModel {
         }
     }
 
+    /// Checks or unchecks every row that shows a checkbox, i.e. has a new name.
+    func setAllIncluded(_ include: Bool) {
+        for item in items where hasProposal(item) && newName(for: item) != nil {
+            setIncluded(include, for: item)
+        }
+    }
+
+    var hasCheckableItems: Bool {
+        items.contains { hasProposal($0) && newName(for: $0) != nil }
+    }
+
     func matchError(for item: ScanItem) -> String? {
         if let proposal = episodeProposals[item.url] {
             return seriesGroups[proposal.groupKey]?.error ?? (proposal.episodeID == nil ? proposal.notes.first : nil)

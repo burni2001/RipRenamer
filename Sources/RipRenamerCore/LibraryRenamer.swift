@@ -255,6 +255,8 @@ public struct LibraryMovie: Identifiable, Sendable, Equatable {
     public var remuxOverride: Bool?
     /// Edition set by the user (scene form); "" removes it, nil keeps the one from the old name.
     public var editionOverride: String?
+    /// Release group tag set by the user; nil follows the automatic rule.
+    public var tagOverride: ReleaseTagChoice?
     /// The user's checkmark; nil means the default (only sure renames are checked).
     public var include: Bool?
 
@@ -476,6 +478,30 @@ public enum LibraryRenamer {
         return lower == SceneNameBuilder.defaultTag || lower == builder.tag.lowercased()
     }
 
+    /// Sets the release group tag of the builder for one row. Automatic (nil): someone else's
+    /// release keeps its group tag, own rips and untagged files get the tag from Settings.
+    public static func applyTag(_ choice: ReleaseTagChoice?, group: String?, to builder: inout SceneNameBuilder) {
+        guard let choice else {
+            if let group, !isOwnTag(group, builder: builder) {
+                builder.tag = group
+                builder.options.releaseTag = true
+            }
+            return
+        }
+        switch choice {
+        case .mine:
+            builder.options.releaseTag = true
+        case .keepOriginal:
+            builder.tag = group ?? ""
+            builder.options.releaseTag = group != nil
+        case .noTag:
+            builder.options.releaseTag = false
+        case .custom(let tag):
+            builder.tag = tag
+            builder.options.releaseTag = true
+        }
+    }
+
     /// The scene name for one movie, and notes on what was assumed.
     public static func name(for movie: LibraryMovie, candidate: MovieCandidate, info: MediaInfo,
                             builder: SceneNameBuilder) -> (name: String, assumptions: [String]) {
@@ -490,11 +516,7 @@ public enum LibraryRenamer {
         }
         var builder = builder
         if !remux { builder.remuxToken = "" }
-        if let group = movie.parsed.group, !isOwnTag(group, builder: builder) {
-            // Someone else's release keeps its group tag.
-            builder.tag = group
-            builder.options.releaseTag = true
-        }
+        applyTag(movie.tagOverride, group: movie.parsed.group, to: &builder)
         let name = builder.movieName(title: candidate.title, year: candidate.year,
                                      edition: movie.effectiveEdition, quality: quality)
         return (name, assumptions)
@@ -639,7 +661,8 @@ public enum LibraryRenamer {
                          + (p.tmdbID.map { ", tmdbid \($0)" } ?? ""))
             let manual = [movie.sourceOverride.map { "source \($0)" },
                           movie.remuxOverride.map { $0 ? "REMUX" : "no REMUX" },
-                          movie.editionOverride.map { $0.isEmpty ? "no edition" : "edition \($0)" }].compactMap { $0 }
+                          movie.editionOverride.map { $0.isEmpty ? "no edition" : "edition \($0)" },
+                          movie.tagOverride.map { "tag: \($0.label)" }].compactMap { $0 }
             if !manual.isEmpty { lines.append("    set by hand: " + manual.joined(separator: ", ")) }
             for problem in movie.problems { lines.append("    note: \(problem)") }
         }
@@ -651,5 +674,50 @@ public enum LibraryRenamer {
         let path = url.standardizedFileURL.path
         guard path.hasPrefix(base + "/") else { return url.lastPathComponent }
         return String(path.dropFirst(base.count + 1))
+    }
+}
+
+/// The release group tag the user chose for a row in the library window.
+public enum ReleaseTagChoice: Hashable, Sendable {
+    /// The tag from Settings.
+    case mine
+    /// The group tag of the old name, none if it had none.
+    case keepOriginal
+    /// No tag at all.
+    case noTag
+    /// A tag typed by the user, already checked with SceneNameBuilder.validTag.
+    case custom(String)
+
+    public var label: String {
+        switch self {
+        case .mine: return "my tag"
+        case .keepOriginal: return "original"
+        case .noTag: return "none"
+        case .custom(let tag): return tag
+        }
+    }
+}
+
+/// A library row with a checkmark.
+public protocol CheckableRow {
+    var id: URL { get }
+    var status: LibraryMovie.Status { get }
+    var include: Bool? { get set }
+}
+
+extension LibraryMovie: CheckableRow {}
+extension LibraryEntry: CheckableRow {}
+
+extension CheckableRow {
+    /// Rows the user can check: renames and rows that need a look.
+    public var canCheck: Bool { status == .rename || status == .check }
+}
+
+public enum RowChecking {
+    /// Checks or unchecks every checkable row in `visible`, skipping rows still being looked up.
+    public static func setAll<Row: CheckableRow>(_ value: Bool, in rows: inout [Row], visible: Set<URL>, pending: Set<URL> = []) {
+        for index in rows.indices where visible.contains(rows[index].id) && rows[index].canCheck && !pending.contains(rows[index].id) {
+            rows[index].include = value
+        }
     }
 }

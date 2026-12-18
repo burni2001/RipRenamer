@@ -32,6 +32,8 @@ struct RipRenamerApp: App {
             CommandGroup(after: .pasteboard) {
                 CopyReportCommand(model: model, settings: settings)
                 Divider()
+                CheckAllCommands(model: model)
+                Divider()
                 Button("Move to Trash") {
                     // Command-Backspace in a text field keeps its usual meaning: delete to line start.
                     if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
@@ -184,5 +186,25 @@ private struct CopyReportCommand: View {
                 .keyboardShortcut("c", modifiers: [.command, .shift])
                 .disabled(model.items.isEmpty)
         }
+    }
+}
+
+/// Edit > Check All / Uncheck All for the active window's table.
+private struct CheckAllCommands: View {
+    let model: ScanModel
+    @FocusedValue(\.libraryWindowActive) private var libraryActive
+
+    var body: some View {
+        let library = libraryActive == true
+        Button("Check All") {
+            if library { LibraryModel.shared.setAllIncluded(true) } else { model.setAllIncluded(true) }
+        }
+        .keyboardShortcut("a", modifiers: [.command, .option])
+        .disabled(library ? LibraryModel.shared.isEmpty : !model.hasCheckableItems)
+        Button("Uncheck All") {
+            if library { LibraryModel.shared.setAllIncluded(false) } else { model.setAllIncluded(false) }
+        }
+        .keyboardShortcut("a", modifiers: [.command, .option, .shift])
+        .disabled(library ? LibraryModel.shared.isEmpty : !model.hasCheckableItems)
     }
 }
