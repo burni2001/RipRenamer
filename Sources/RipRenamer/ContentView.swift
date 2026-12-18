@@ -340,6 +340,7 @@ struct ContentView: View {
 
     @ToolbarContentBuilder
     private var trailingToolbarItems: some CustomizableToolbarContent {
+        fixedSpace
         ToolbarItem(id: "apply") {
             Button {
                 confirmApply = true
@@ -378,6 +379,12 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var flexibleSpace: some CustomizableToolbarContent {
         if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
+    }
+
+    /// The one fixed space of the default set; it also puts "Space" into the Customize Toolbar palette.
+    @ToolbarContentBuilder
+    private var fixedSpace: some CustomizableToolbarContent {
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
     }
 
     private func chooseFolder() {
