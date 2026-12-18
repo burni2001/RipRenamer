@@ -720,4 +720,20 @@ import Testing
             #expect(result["t03"]?.episode?.number == 9)
         }
     }
+
+    @Test func aFileFarOutsideTheRunOfItsDiscIsFlagged() {
+        let episodes = (1...22).map { EpisodeInfo(id: 3000 + $0, season: 3, number: $0, name: "Ep " + String($0), runtime: 44) }
+        var files: [EpisodeFile] = []
+        for k in 0...4 { files.append(EpisodeFile(id: "t0" + String(k), disc: 2, titleIndex: k, duration: 43 * 60 + 45)) }
+        // Credits-only evidence puts t02 on E14; the others sit on E06, E07, E09, E10.
+        let images: [String: ImageEvidence.FileEvidence] = [
+            "t00": .init(similarity: [3006: 1], strength: 0.9), "t01": .init(similarity: [3007: 1], strength: 0.9),
+            "t02": .init(similarity: [3014: 1], strength: 0.75),
+            "t03": .init(similarity: [3009: 1], strength: 0.9), "t04": .init(similarity: [3010: 1], strength: 0.9)]
+        let result = EpisodeAssigner.assign(files: files, season: 3, episodes: episodes, images: images)
+        #expect(result["t02"]?.episode?.number == 14)
+        #expect((result["t02"]?.confidence ?? 1) <= 0.6)
+        #expect(result["t02"]?.notes.contains { $0.contains("far from the rest of disc 2") } == true)
+        #expect(result["t00"]?.notes.contains { $0.contains("far from") } != true)
+    }
 }

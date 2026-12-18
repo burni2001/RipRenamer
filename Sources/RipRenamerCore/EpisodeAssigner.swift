@@ -168,7 +168,9 @@ public enum EpisodeAssigner {
                 && seasonList.allSatisfy { lengthFarOff(minutes: file.duration / 60, episode: $0) }
                 && !((images[file.id]?.strength ?? 0) >= 0.5 && (images[file.id]?.similarity.values.contains { $0 >= 0.75 } ?? false))
         }
-        guard !extras.isEmpty, extras.count < files.count else { return all }
+        guard !extras.isEmpty, extras.count < files.count else {
+            return discCoherence(all, files: files, season: season, images: images, userEpisodes: userEpisodes, pinned: pinned)
+        }
         let extraIDs = Set(extras.map(\.id))
         var result = run(files.filter { !extraIDs.contains($0.id) })
         for file in extras {
@@ -180,6 +182,46 @@ public enum EpisodeAssigner {
                     episode: nil, confidence: 0,
                     notes: ["Looks like an extra (\(Int((file.duration / 60).rounded())) min): far too short or long for any episode of season \(season)."],
                     likelyExtra: true)
+            }
+        }
+        return discCoherence(result, files: files, season: season, images: images, userEpisodes: userEpisodes, pinned: pinned)
+    }
+
+    /// The episodes of one disc follow each other. A file that lands far outside the run of its disc mates (more
+    /// episodes away than the disc has titles) is probably wrong: its confidence is capped and the note says so.
+    /// Clear evidence (strength 0.9 or more, well ahead of the second episode) is trusted.
+    static func discCoherence(_ result: [String: EpisodeAssignment], files: [EpisodeFile], season: Int,
+                              images: [String: ImageEvidence.FileEvidence], userEpisodes: Set<String>,
+                              pinned: [String: Int]) -> [String: EpisodeAssignment] {
+        guard season != 0 else { return result }
+        var result = result
+        for (_, group) in Dictionary(grouping: files.filter { $0.disc != nil }, by: { $0.disc! }) {
+            let held = group.compactMap { file -> (id: String, number: Int)? in
+                guard let found = result[file.id], !found.likelyExtra, found.alternateOf == nil, found.splitOf == nil,
+                      found.secondEpisode == nil, let episode = found.episode, episode.season == season else { return nil }
+                return (file.id, episode.number)
+            }
+            guard held.count >= 4 else { continue }
+            for mine in held where !userEpisodes.contains(mine.id) && pinned[mine.id] == nil {
+                let others = held.filter { $0.id != mine.id }.map(\.number).sorted()
+                let low = others.first!, high = others.last!
+                let distance = mine.number < low ? low - mine.number : max(0, mine.number - high)
+                // The others form a run (not spread over the season themselves) and this file is clearly outside it.
+                let span = max(high, mine.number) - min(low, mine.number) + 1
+                guard high - low < held.count, distance >= 3, span > held.count + 2 else { continue }
+                if let evidence = images[mine.id], evidence.strength >= 0.9 {
+                    let ordered = evidence.similarity.values.sorted(by: >)
+                    if ordered.count < 2 || ordered[0] - ordered[1] >= 0.5 { continue }
+                }
+                guard var found = result[mine.id], let episode = found.episode else { continue }
+                let gaps = (low...high).filter { !others.contains($0) }
+                var note = "\(episode.code) is far from the rest of disc \(group[0].disc!) (E\(String(format: "%02d", low))–E\(String(format: "%02d", high))): check it."
+                if gaps.count == 1 {
+                    note += " The run of this disc lacks E\(String(format: "%02d", gaps[0]))."
+                }
+                found.confidence = min(found.confidence, 0.6)
+                found.notes.append(note)
+                result[mine.id] = found
             }
         }
         return result
