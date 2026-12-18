@@ -169,7 +169,7 @@ public enum EpisodeAssigner {
                 && !((images[file.id]?.strength ?? 0) >= 0.5 && (images[file.id]?.similarity.values.contains { $0 >= 0.75 } ?? false))
         }
         guard !extras.isEmpty, extras.count < files.count else {
-            return discCoherence(all, files: files, season: season, images: images, userEpisodes: userEpisodes, pinned: pinned)
+            return discCoherence(all, files: files, season: season, episodes: episodes, images: images, userEpisodes: userEpisodes, pinned: pinned)
         }
         let extraIDs = Set(extras.map(\.id))
         var result = run(files.filter { !extraIDs.contains($0.id) })
@@ -184,13 +184,13 @@ public enum EpisodeAssigner {
                     likelyExtra: true)
             }
         }
-        return discCoherence(result, files: files, season: season, images: images, userEpisodes: userEpisodes, pinned: pinned)
+        return discCoherence(result, files: files, season: season, episodes: episodes, images: images, userEpisodes: userEpisodes, pinned: pinned)
     }
 
     /// The episodes of one disc follow each other. A file that lands far outside the run of its disc mates (more
     /// episodes away than the disc has titles) is probably wrong: its confidence is capped and the note says so.
     /// Clear evidence (strength 0.9 or more, well ahead of the second episode) is trusted.
-    static func discCoherence(_ result: [String: EpisodeAssignment], files: [EpisodeFile], season: Int,
+    static func discCoherence(_ result: [String: EpisodeAssignment], files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
                               images: [String: ImageEvidence.FileEvidence], userEpisodes: Set<String>,
                               pinned: [String: Int]) -> [String: EpisodeAssignment] {
         guard season != 0 else { return result }
@@ -220,6 +220,23 @@ public enum EpisodeAssigner {
                     note += " The run of this disc lacks E\(String(format: "%02d", gaps[0]))."
                 }
                 found.confidence = min(found.confidence, 0.6)
+                // The episode that closes the run (the gap, or the one after or before it) with real evidence wins.
+                let near = gaps.count == 1 ? gaps : [high + 1, low - 1]
+                let taken = Set(others)
+                let alternative = near.compactMap { number -> (EpisodeInfo, Double)? in
+                    guard !taken.contains(number),
+                          let candidate = episodes.first(where: { $0.season == season && $0.number == number }),
+                          !lengthFarOff(minutes: (files.first { $0.id == mine.id }?.duration ?? 0) / 60, episode: candidate),
+                          let value = images[mine.id]?.similarity[candidate.id], value >= 0.4 else { return nil }
+                    return (candidate, value)
+                }.max { $0.1 < $1.1 }
+                if let (candidate, _) = alternative {
+                    found.notes.append("Credits pointed to \(episode.code), but the rest of disc \(group[0].disc!) is E\(String(format: "%02d", low))–E\(String(format: "%02d", high)); \(candidate.code) fits the disc and the evidence partly. Check it.")
+                    found.episode = candidate
+                    found.confidence = min(found.confidence, 0.7)
+                    result[mine.id] = found
+                    continue
+                }
                 found.notes.append(note)
                 result[mine.id] = found
             }

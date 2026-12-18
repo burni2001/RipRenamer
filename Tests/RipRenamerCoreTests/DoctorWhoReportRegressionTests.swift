@@ -736,4 +736,17 @@ import Testing
         #expect(result["t02"]?.notes.contains { $0.contains("far from the rest of disc 2") } == true)
         #expect(result["t00"]?.notes.contains { $0.contains("far from") } != true)
     }
+
+    @Test func aFileFarOutsideTheRunTakesTheEpisodeThatClosesIt() {
+        let episodes = (1...20).map { EpisodeInfo(id: 4000 + $0, season: 3, number: $0, name: "Ep " + String($0), runtime: 42) }
+        var files: [EpisodeFile] = []
+        for k in 0...4 { files.append(EpisodeFile(id: "t0" + String(k), disc: 2, titleIndex: k, duration: 43 * 60 + 30)) }
+        let images: [String: ImageEvidence.FileEvidence] = [
+            "t00": .init(similarity: [4006: 1], strength: 0.9), "t01": .init(similarity: [4007: 1], strength: 0.9),
+            "t02": .init(similarity: [4008: 1], strength: 0.9), "t03": .init(similarity: [4009: 1], strength: 0.9),
+            "t04": .init(similarity: [4014: 1, 4010: 0.54, 4009: 0.5], strength: 0.68)]
+        let result = EpisodeAssigner.assign(files: files, season: 3, episodes: episodes, images: images)
+        #expect(result["t04"]?.episode?.number == 10)
+        #expect((result["t04"]?.confidence ?? 1) <= 0.7)
+    }
 }
