@@ -264,7 +264,7 @@ struct ContentView: View {
 
     @ToolbarContentBuilder
     private var leadingToolbarItems: some CustomizableToolbarContent {
-        ToolbarItem(id: "folder") {
+        ToolbarItem(id: "folder", placement: .navigation) {
             Button {
                 chooseFolder()
             } label: {
@@ -272,7 +272,7 @@ struct ContentView: View {
             }
             .help("Scan a different folder")
         }
-        ToolbarItem(id: "scan") {
+        ToolbarItem(id: "scan", placement: .navigation) {
             let stopScan = model.isScanning && model.canStop
             Button {
                 if stopScan { model.stop() } else { model.startScan(settings: settings) }
@@ -283,7 +283,7 @@ struct ContentView: View {
             .keyboardShortcut(stopScan ? KeyboardShortcut(".", modifiers: .command) : nil)
             .help(stopScan ? "Stop the scan (⌘.)" : model.isScanning ? "A scan is running" : "Scan the inbox folder (⌘R)")
         }
-        groupSpacer("spacer.scan")
+        flexibleSpace
         ToolbarItem(id: "match") {
             let stopMatch = model.isMatching && model.canStop
             Button {
@@ -292,11 +292,11 @@ struct ContentView: View {
                     model.startMatch(settings: settings, rematchAll: NSEvent.modifierFlags.contains(.option))
                 }
             } label: {
-                ActionIcon(title: stopMatch ? "Stop" : "Match", icon: stopMatch ? "stop.fill" : "wand.and.stars")
+                ActionIcon(title: stopMatch ? "Stop" : "Match", icon: stopMatch ? "stop.fill" : "wand.and.stars",
+                           highlighted: matchIsNext && !stopMatch)
             }
             .disabled(stopMatch ? false : model.isMatching || model.isScanning || !model.hasMatchableItems)
             .keyboardShortcut(stopMatch ? KeyboardShortcut(".", modifiers: .command) : nil)
-            .modifier(ProminentGlass(active: matchIsNext))
             .help(stopMatch ? "Stop matching (⌘.)" : model.isMatching ? "Matching is running"
                   : model.hasMatchableItems
                   ? "Look up movies on TMDB and episodes on TheTVDB. Files matched before are kept (Option-click: match all again)"
@@ -314,7 +314,6 @@ struct ContentView: View {
             }
             .help("What Apply does: rename only, or rename and move into the library")
         }
-        groupSpacer("spacer.match")
         ToolbarItem(id: "undo") {
             Button {
                 Task { await model.undoLast(settings: settings) }
@@ -341,20 +340,18 @@ struct ContentView: View {
 
     @ToolbarContentBuilder
     private var trailingToolbarItems: some CustomizableToolbarContent {
-        groupSpacer("spacer.undo")
         ToolbarItem(id: "apply") {
             Button {
                 confirmApply = true
             } label: {
-                ActionIcon(title: settings.moveToLibrary ? "Move" : "Rename", icon: "checkmark.circle.fill")
+                ActionIcon(title: settings.moveToLibrary ? "Move" : "Rename", icon: "checkmark.circle.fill",
+                           highlighted: applyDisabledReason == nil && !matchIsNext)
             }
             .disabled(applyDisabledReason != nil)
-            .modifier(ProminentGlass(active: applyDisabledReason == nil && !matchIsNext))
             .help(applyDisabledReason ?? (settings.moveToLibrary
                   ? "Rename the checked files and move them into the library"
                   : "Rename the checked files"))
         }
-        groupSpacer("spacer.apply")
         ToolbarItem(id: "library") {
             Button {
                 if LibraryModel.shared.chooseFolder(settings: settings) { openWindow(id: LibraryWindow.id) }
@@ -375,26 +372,12 @@ struct ContentView: View {
             }
             .help("Show or hide the details panel")
         }
-        // Palette only: wider gaps than the standard space. Toolbar items are at least 36 pt wide.
-        extraSpace("space.wide", title: "Wide Space", width: 36)
-        extraSpace("space.extraWide", title: "Extra Wide Space", width: 72)
     }
 
-    /// Empty, fixed-width toolbar item that is hidden by default and offered in Customize Toolbar.
+    /// Pushes Folder and Scan to the left (macOS 26+; older systems keep one row).
     @ToolbarContentBuilder
-    private func extraSpace(_ id: String, title: String, width: CGFloat) -> some CustomizableToolbarContent {
-        if #available(macOS 26, *) {
-            ToolbarItem(id: id, showsByDefault: false) { ToolbarGap(title: title, width: width) }
-                .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(id: id, showsByDefault: false) { ToolbarGap(title: title, width: width) }
-        }
-    }
-
-    /// Gap between the default button groups (macOS 26+; older systems show the buttons in one row).
-    @ToolbarContentBuilder
-    private func groupSpacer(_ id: String) -> some CustomizableToolbarContent {
-        if #available(macOS 26, *) { ToolbarSpacer(.fixed) }
+    private var flexibleSpace: some CustomizableToolbarContent {
+        if #available(macOS 26, *) { ToolbarSpacer(.flexible) }
     }
 
     private func chooseFolder() {
@@ -409,67 +392,18 @@ struct ContentView: View {
     }
 }
 
-/// Empty, fixed-width toolbar gap; the title names it in the Customize Toolbar palette.
-/// The palette shows a rendered copy of the item, in which no AppKit view exists, so the
-/// placeholder box is drawn until the view is placed in a real window.
-struct ToolbarGap: View {
-    let title: String
-    let width: CGFloat
-    @State private var inWindow = false
-
-    var body: some View {
-        Label {
-            Text(title)
-        } icon: {
-            ZStack {
-                if !inWindow {
-                    Rectangle().strokeBorder(Color.secondary, lineWidth: 1)
-                }
-                WindowProbe { inWindow = $0 }
-            }
-            .frame(width: width, height: 28)
-        }
-        .labelStyle(.iconOnly)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Reports whether its view is in a window.
-private struct WindowProbe: NSViewRepresentable {
-    let onChange: (Bool) -> Void
-
-    func makeNSView(context: Context) -> ProbeView { ProbeView(onChange: onChange) }
-    func updateNSView(_ view: ProbeView, context: Context) { view.onChange = onChange }
-
-    final class ProbeView: NSView {
-        var onChange: (Bool) -> Void
-
-        init(onChange: @escaping (Bool) -> Void) {
-            self.onChange = onChange
-            super.init(frame: .zero)
-        }
-        required init?(coder: NSCoder) { fatalError("not used") }
-
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            let inWindow = window != nil
-            DispatchQueue.main.async { [weak self] in self?.onChange(inWindow) }
-        }
-    }
-}
-
 /// Icon-only toolbar label; the title shows as the tooltip text and for VoiceOver.
+/// A highlighted icon is green: the next step. Only the icon colour changes, so the button
+/// keeps its place in the shared glass group (prominent glass would split the group).
 struct ActionIcon: View {
     let title: String
     let icon: String
+    var highlighted = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Label(title, systemImage: icon).labelStyle(.iconOnly)
-            .foregroundStyle(isEnabled ? Color.primary : Color.secondary)
+            .foregroundStyle(!isEnabled ? Color.secondary : highlighted ? Color.green : Color.primary)
     }
 }
 

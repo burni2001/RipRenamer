@@ -11,7 +11,6 @@ struct RipRenamerApp: App {
     init() {
         // Started via "swift run", the binary is no regular app yet: give it a Dock icon and focus.
         NSApplication.shared.setActivationPolicy(.regular)
-        ToolbarPaletteFix.install()
     }
 
     var body: some Scene {

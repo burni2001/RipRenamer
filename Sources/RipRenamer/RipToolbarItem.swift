@@ -21,7 +21,6 @@ struct RipToolbarItem: View {
                         .labelStyle(.iconOnly)
                         .foregroundStyle(monitor.isRunning ? Color.red : Color.primary)
                 }
-                .tint(monitor.isRunning ? .red : nil)
                 .disabled(monitor.isStopping)
                 .help(monitor.isStopping ? "Stopping…" : monitor.isRunning ? "Stop MakeMKV in Terminal" : "Start MakeMKV in Terminal")
                 .confirmationDialog("Stop MakeMKV?", isPresented: $confirmStop) {
