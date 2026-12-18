@@ -1000,7 +1000,11 @@ final class ScanModel {
             seriesGroups[groupKey]?.creditNames[item.url.path] = CreditMatcher.foundNames(text: lines, credits: credits)
                 .filter { !regulars.contains(CreditMatcher.normalize($0)) }
             // A tie between two episodes (the parts of a story) is not decided: frames may tell them apart.
-            if (evidence?.strength ?? 0) >= 0.6, evidence?.tied.isEmpty ?? true { decided.insert(item.url) }
+            // Only clear credits skip the frames: a medium strength or a close second episode gets the frames compared too.
+            if let evidence, evidence.strength >= 0.9, evidence.tied.isEmpty {
+                let ordered = evidence.similarity.values.sorted(by: >)
+                if ordered.count < 2 || ordered[0] - ordered[1] >= 0.3 { decided.insert(item.url) }
+            }
         }
         assignEpisodes(groupKey: groupKey)
 
