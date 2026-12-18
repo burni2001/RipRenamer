@@ -6,7 +6,7 @@ struct ContentView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(ScanModel.self) private var model
     @State private var deleteKeyMonitor: Any?
-    @State private var showInspector = true
+    @AppStorage("inspectorVisible") private var showInspector = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
     /// Column order, visibility and widths as JSON, readable with `defaults read`.
