@@ -57,13 +57,13 @@ You need Xcode or the Command Line Tools (Swift 6).
 
 ```sh
 ./test.sh              # unit tests
-./build.sh             # builds build/RipRenamer.app, RipRenamer.zip and RipRenamer.dmg
+./build.sh             # builds build/RipRenamer.zip and build/RipRenamer.dmg
 ./build.sh install     # also copies it to ~/Applications
 ```
 
-Build files go to `~/Library/Caches/RipRenamer-build`, outside OneDrive. The installer-style DMG needs [dmgbuild](https://dmgbuild.readthedocs.io); without it `build.sh` makes a plain disk image.
+Build files, including the app bundle itself, go to `~/Library/Caches/RipRenamer-build`, outside OneDrive; only the zip and the disk image land in `build/`. Don't run `swift build`, `swift test` or `swift run` in the project folder without `--scratch-path`: they would create a `.build` folder of several hundred MB there. Use `./build.sh` and `./test.sh`. The installer-style DMG needs [dmgbuild](https://dmgbuild.readthedocs.io); without it `build.sh` makes a plain disk image.
 
-Developer tool: `swift run ripmatch <stills-folder> <file.mkv>...` prints which still each file's key frames match best; add `--credits` to print the text read in the credits instead. It renames nothing.
+Developer tool: `swift run --scratch-path ~/Library/Caches/RipRenamer-build ripmatch <stills-folder> <file.mkv>...` prints which still each file's key frames match best; add `--credits` to print the text read in the credits instead. It renames nothing.
 
 ## Releases
 
