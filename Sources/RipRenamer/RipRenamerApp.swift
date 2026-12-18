@@ -7,6 +7,7 @@ struct RipRenamerApp: App {
     @State private var settings = AppSettings()
     @State private var model = ScanModel()
     @State private var ripMonitor = RipMonitor.shared
+    @AppStorage("ripPanelVisible") private var ripPanelVisible = false
 
     init() {
         // Started via "swift run", the binary is no regular app yet: give it a Dock icon and focus.
@@ -42,6 +43,10 @@ struct RipRenamerApp: App {
                 .keyboardShortcut(.delete, modifiers: .command)
                 .disabled(model.selection.isEmpty || !model.canTrash)
             }
+            CommandGroup(after: .toolbar) {
+                Button(ripPanelVisible ? "Hide MakeMKV Panel" : "Show MakeMKV Panel") { ripPanelVisible.toggle() }
+                    .keyboardShortcut("m", modifiers: [.command, .shift])
+            }
             CommandGroup(after: .newItem) {
                 LibraryWindow.MenuItem(settings: settings)
                 Button("Test Recognition on Library Samples") {
@@ -49,11 +54,11 @@ struct RipRenamerApp: App {
                 }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
                 .disabled(model.isScanning || model.isMatching)
-                Button("Start MakeMKV in Terminal…") { RipLauncher.start(inbox: settings.inboxFolder) }
+                Button("Start MakeMKV…") { RipLauncher.start(inbox: settings.inboxFolder) }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                     .disabled(RipLauncher.locate(override: UserDefaults.standard.string(forKey: "makemkvconPath") ?? "") == nil
                               || ripMonitor.isRunning)
-                Button("Stop MakeMKV in Terminal") { ripMonitor.stop() }
+                Button("Stop MakeMKV") { ripMonitor.stop() }
                     .disabled(!ripMonitor.isRunning || ripMonitor.isStopping)
                 Button("Scan Inbox") { model.startScan(settings: settings) }
                     .keyboardShortcut("r")

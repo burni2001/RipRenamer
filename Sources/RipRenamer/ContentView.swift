@@ -17,6 +17,7 @@ struct ContentView: View {
     @State private var confirmApply = false
     @State private var ripMonitor = RipMonitor.shared
     @AppStorage("makemkvconPath") private var makemkvconPath = ""
+    @AppStorage("ripPanelVisible") private var showRipPanel = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,10 +41,12 @@ struct ContentView: View {
                         .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }
+            if showRipPanel { RipPanel() }
             StatusBar()
         }
         .background(MainToolbarHost(state: toolbarState, actions: toolbarActions))
         .task { await ripMonitor.poll() }
+        .task { await RipLog.shared.poll() }
         .dropDestination(for: URL.self) { urls, _ in
             guard let folder = urls.first(where: \.hasDirectoryPath) ?? urls.first?.deletingLastPathComponent()
             else { return false }

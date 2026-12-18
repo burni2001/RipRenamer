@@ -118,17 +118,19 @@ while true; do
   mkdir -p "$target"
 
   log "Disc erkannt: \"$label\" in Laufwerk $idx ($dev) → $OUTDIR"
+  [ "${PANEL:-0}" = 1 ] && echo "@DISC $label"
   start=$(date +%s)
 
   # Rippen im Hintergrund; MakeMKV-Meldungen lesbar anzeigen und mitloggen
   "$MAKEMKVCON" -r --progress=-same --minlength="$MINLENGTH" \
       mkv "disc:$idx" all "$target" \
-      > >(awk -F'"' -v logf="$LOG" -v start="$start" '
+      > >(awk -F'"' -v logf="$LOG" -v start="$start" -v panel="${PANEL:-0}" '
           function now() { srand(); return srand() }
           function clock(sec,   h, m) {
             h = int(sec / 3600); m = int((sec % 3600) / 60); sec = sec % 60
             return sprintf("%d:%02d:%02d", h, m, sec)
           }
+          /^MSG:/ && panel == 1 { printf "    %s\n", $2; print "    " $2 >> logf; fflush(logf); fflush(); lastpct = -1; next }
           /^MSG:/ { printf "\r\033[K    %s\n", $2; print "    " $2 >> logf; fflush(logf); lastpct = -1; next }
           # Breite des Terminalfensters (alle 2 s neu, falls das Fenster
           # verkleinert wird). Bricht die Zeile um, überschreibt \r nur die
@@ -150,6 +152,12 @@ while true; do
             t = now(); el = t - start
             if (pct == lastpct && t == lastt) next
             lastpct = pct; lastt = t
+            if (panel == 1) {
+              # One line per update for the app: percent, elapsed seconds, remaining seconds (-1: unknown)
+              printf "@PROGRESS %d %d %d\n", pct, el, (frac >= 0.01 && el >= 15) ? el / frac - el : -1
+              fflush()
+              next
+            }
             eta = (frac >= 0.01 && el >= 15) ? "~" clock(el / frac - el) : "-:--:--"
             # Nur ASCII im Text, damit length() Zeichen = Spalten zählt
             txt = sprintf(" %3d%%  Laufzeit %s  Restzeit %s", pct, clock(el), eta)
@@ -167,7 +175,7 @@ while true; do
             printf "\r\033[K  %s%s", bar, substr(txt, 1, room > 1 ? room : 1)
             fflush()
           }
-          END { printf "\r\033[K" }') 2>&1 &
+          END { if (panel != 1) printf "\r\033[K" }') 2>&1 &
   mkpid=$!
 
   # Hänger-Schutz: wächst der Arbeitsordner STALL_LIMIT Sekunden lang nicht,

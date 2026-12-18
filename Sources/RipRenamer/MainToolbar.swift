@@ -211,7 +211,7 @@ final class MainToolbarController: NSObject, NSToolbarDelegate {
             set(item, label: "Library", symbol: "books.vertical",
                 help: "Rename movies and series in your library (⇧⌘L)", enabled: s.libraryEnabled)
         case ID.rip:
-            let title = s.ripRunning ? "Stop MakeMKV in Terminal" : "Start MakeMKV in Terminal"
+            let title = s.ripRunning ? "Stop MakeMKV" : "Start MakeMKV"
             let help = !s.ripAvailable ? "MakeMKV not found. Install it or set its path in Settings."
                 : s.ripStopping ? "Stopping…" : title
             set(item, label: title, palette: "MakeMKV", symbol: s.ripRunning ? "stop.circle.fill" : "opticaldisc", help: help,
@@ -264,7 +264,7 @@ final class MainToolbarController: NSObject, NSToolbarDelegate {
         let alert = NSAlert()
         alert.messageText = "Stop MakeMKV?"
         alert.informativeText = "The disc currently being ripped is abandoned. Finished titles are kept."
-        alert.addButton(withTitle: "Stop MakeMKV in Terminal").hasDestructiveAction = true
+        alert.addButton(withTitle: "Stop MakeMKV").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         let stop = actions.stopRip
         if let window = toolbarWindow {
