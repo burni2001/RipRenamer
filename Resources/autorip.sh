@@ -39,6 +39,21 @@ if ! volume_ok; then
 fi
 mkdir -p "$OUTDIR" || exit 1
 
+# Only one instance: two scripts would delete each other's working folder.
+LOCKDIR="${LOCKDIR:-$HOME/Library/Application Support/RipRenamer/autorip.lock}"
+mkdir -p "$(dirname "$LOCKDIR")"
+if ! mkdir "$LOCKDIR" 2>/dev/null; then
+  oldpid="$(cat "$LOCKDIR/pid" 2>/dev/null)"
+  if [ -n "$oldpid" ] && kill -0 "$oldpid" 2>/dev/null; then
+    echo "Läuft schon (PID $oldpid)." >&2
+    exit 1
+  fi
+  rm -rf "$LOCKDIR"
+  mkdir "$LOCKDIR" || exit 1
+fi
+echo $$ > "$LOCKDIR/pid"
+trap 'rm -rf "$LOCKDIR"' EXIT
+
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"
 }
@@ -86,12 +101,25 @@ wait_for_removal() {
   done
 }
 
+# Creates the working folder and proves that it can be written to. On failure the log says why.
+ensure_target() {
+  local err
+  err="$(mkdir -p "$target" 2>&1)" && : > "$target/.probe" 2>/dev/null && rm -f "$target/.probe" && return 0
+  log "FEHLER: Arbeitsordner $target nicht beschreibbar. mkdir: ${err:-ok}"
+  log "    Benutzer: $(id)"
+  log "    $(ls -ld "$OUTDIR" 2>&1)"
+  log "    $(ls -ld "$target" 2>&1)"
+  return 1
+}
+
 mkpid=""
 trap 'echo; [ -n "$mkpid" ] && kill -TERM "$mkpid" 2>/dev/null; log "Beendet."; exit 0' INT TERM
 
 # Mac nicht einschlafen lassen, solange das Skript läuft
 caffeinate -i -w $$ &
 
+# Start diagnostics: who runs the script and can it write to the target?
+log "Start: Benutzer $(id -un), Ziel $OUTDIR, Schreibtest: $( : > "$OUTDIR/.probe" 2>&1 && rm -f "$OUTDIR/.probe" && echo ok || echo FEHLGESCHLAGEN)"
 log "Warte auf Discs … (Ziel: $OUTDIR, Mindestlänge: ${MINLENGTH}s, Beenden mit Ctrl+C)"
 
 while true; do
@@ -115,12 +143,21 @@ while true; do
   # danach die fertigen Dateien direkt nach $OUTDIR verschieben (geht sofort).
   target="$OUTDIR/.autorip-tmp"
   rm -rf "$target"
-  mkdir -p "$target"
+  if ! ensure_target; then
+    notify "MakeMKV – Fehler" "Zielordner nicht beschreibbar"
+    wait_for_removal "$idx"
+    continue
+  fi
 
   log "Disc erkannt: \"$label\" in Laufwerk $idx ($dev) → $OUTDIR"
   [ "${PANEL:-0}" = 1 ] && echo "@DISC $label"
   start=$(date +%s)
 
+  # Directly before the rip: the folder must still be there (and the log says if not).
+  if [ ! -d "$target" ] && ! ensure_target; then
+    wait_for_removal "$idx"
+    continue
+  fi
   # Rippen im Hintergrund; MakeMKV-Meldungen lesbar anzeigen und mitloggen
   "$MAKEMKVCON" -r --progress=-same --minlength="$MINLENGTH" \
       mkv "disc:$idx" all "$target" \
