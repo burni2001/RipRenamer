@@ -16,7 +16,7 @@ final class RipLog {
     private(set) var percent: Int?
     private(set) var elapsed = 0
     private(set) var remaining = -1
-    /// The script could not write to this folder (macOS blocks the background job): the panel shows a hint.
+    /// The script could not write to this folder: the panel shows a hint.
     private(set) var writeFailPath: String?
 
     private var offset: UInt64 = 0
@@ -149,19 +149,12 @@ struct RipPanel: View {
     private func writeFailNotice(_ path: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-            Text("macOS blocks the background rip from writing to \(path). Give /bin/bash Full Disk Access, then start again. Or turn on “Run in Terminal” in Settings → Ripping.")
+            Text("RipRenamer can't write to \(path). Check that the volume is mounted and writable.")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Button("Open Full Disk Access…") { Self.openFullDiskAccess() }
+            Spacer(minLength: 0)
         }
         .padding(8)
         .background(Color.yellow.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
-    }
-
-    private static func openFullDiskAccess() {
-        let urls = ["x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles",
-                    "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"]
-        for text in urls { if let url = URL(string: text), NSWorkspace.shared.open(url) { return } }
     }
 
     private func timing(_ percent: Int) -> String {

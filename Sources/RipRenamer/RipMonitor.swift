@@ -12,9 +12,8 @@ final class RipMonitor {
 
     func refresh() async {
         let running = await Self.scriptIsRunning()
-        let wasRunning = isRunning
         if isRunning != running { isRunning = running }
-        if !running { isStopping = false; if wasRunning { RipLauncher.removeJob() } }
+        if !running { isStopping = false }
     }
 
     /// Checks every 2 seconds until the calling task is cancelled (view disappears).
