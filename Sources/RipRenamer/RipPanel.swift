@@ -1,5 +1,6 @@
 import SwiftUI
 import Observation
+import AppKit
 
 /// Follows the log file of the rip job and keeps what the panel shows: the current disc, the progress and the
 /// text lines. The job (autorip.sh in panel mode) writes `@DISC name` and `@PROGRESS percent elapsed remaining`
@@ -70,6 +71,13 @@ final class RipLog {
         }
     }
 
+    /// The whole output as plain text, for the clipboard.
+    func copyAll() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(lines.map(\.text).joined(separator: "\n"), forType: .string)
+    }
+
     static func clock(_ seconds: Int) -> String {
         String(format: "%d:%02d:%02d", seconds / 3600, seconds % 3600 / 60, seconds % 60)
     }
@@ -125,6 +133,8 @@ struct RipPanel: View {
                 Text(timing(percent)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
+            Button("Copy Log") { log.copyAll() }
+                .buttonStyle(.borderless).help("Copy the whole output")
             Button { visible = false } label: { Image(systemName: "xmark") }
                 .buttonStyle(.borderless).help("Hide the MakeMKV panel (⇧⌘M)")
         }
@@ -138,23 +148,54 @@ struct RipPanel: View {
     }
 
     private var output: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) {
-                    ForEach(log.lines) { line in
-                        Text(line.text).id(line.id)
-                    }
-                }
-                .font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .onChange(of: log.lines.last?.id) { _, last in
-                if let last { proxy.scrollTo(last, anchor: .bottom) }
-            }
-            .onAppear { if let last = log.lines.last?.id { proxy.scrollTo(last, anchor: .bottom) } }
+        LogTextView(lines: log.lines)
+            .padding(2)
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+/// The output as one text view, so any part of it can be selected and copied across lines. New lines are
+/// appended (the selection stays), and the view follows the end unless you scrolled up.
+private struct LogTextView: NSViewRepresentable {
+    let lines: [RipLog.Line]
+
+    final class Coordinator { var lastID = -1 }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.hasHorizontalScroller = false
+        scroll.drawsBackground = false
+        if let text = scroll.documentView as? NSTextView {
+            text.isEditable = false
+            text.isSelectable = true
+            text.drawsBackground = false
+            text.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+            text.textColor = .labelColor
+            text.isAutomaticQuoteSubstitutionEnabled = false
+            text.textContainerInset = NSSize(width: 4, height: 4)
         }
-        .padding(6)
-        .background(Color(nsColor: .textBackgroundColor).opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let text = scroll.documentView as? NSTextView, let storage = text.textStorage else { return }
+        let coordinator = context.coordinator
+        let attributes: [NSAttributedString.Key: Any] = [.font: text.font as Any, .foregroundColor: NSColor.labelColor]
+        let fresh: [RipLog.Line]
+        if lines.isEmpty {
+            // A new rip: start with an empty view.
+            storage.setAttributedString(NSAttributedString(string: "", attributes: attributes))
+            coordinator.lastID = -1
+            return
+        }
+        fresh = lines.filter { $0.id > coordinator.lastID }
+        guard let last = fresh.last else { return }
+        let visible = scroll.contentView.bounds
+        let atEnd = visible.maxY >= (scroll.documentView?.frame.height ?? 0) - 24
+        let appended = (storage.length > 0 ? "\n" : "") + fresh.map(\.text).joined(separator: "\n")
+        storage.append(NSAttributedString(string: appended, attributes: attributes))
+        coordinator.lastID = last.id
+        if atEnd { text.scrollToEndOfDocument(nil) }
     }
 }
