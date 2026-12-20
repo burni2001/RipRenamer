@@ -112,6 +112,9 @@ public protocol SeriesDatabase: Sendable {
     func searchSeries(query: String, year: Int?) async throws -> [SeriesCandidate]
     /// All episodes of a series in the given order. `language` is a 3-letter code such as "deu" or "eng".
     func episodes(seriesID: Int, order: EpisodeOrder, language: String) async throws -> [EpisodeInfo]
+    /// One series by TheTVDB ID or by the slug of its page (see the extension below for the default).
+    func series(id: Int) async throws -> SeriesCandidate?
+    func series(slug: String) async throws -> SeriesCandidate?
 }
 
 public enum TVDBError: Error, LocalizedError, Equatable {
@@ -148,6 +151,20 @@ public actor TVDBClient: SeriesDatabase {
         if let year { items.append(URLQueryItem(name: "year", value: String(year))) }
         let response: Envelope<[SearchHit]> = try await get("search", query: items)
         return (response.data ?? []).compactMap(\.candidate)
+    }
+
+    public func series(id: Int) async throws -> SeriesCandidate? {
+        do {
+            let response: Envelope<SeriesRecord> = try await get("series/\(id)", query: [])
+            return response.data?.candidate
+        } catch TVDBError.http(404) { return nil }
+    }
+
+    public func series(slug: String) async throws -> SeriesCandidate? {
+        do {
+            let response: Envelope<SeriesRecord> = try await get("series/slug/\(slug)", query: [])
+            return response.data?.candidate
+        } catch TVDBError.http(404) { return nil }
     }
 
     public func episodes(seriesID: Int, order: EpisodeOrder, language: String) async throws -> [EpisodeInfo] {
@@ -284,6 +301,41 @@ public actor TVDBClient: SeriesDatabase {
                                runtime: runtime, aired: aired, imageURL: TVDBClient.artworkURL(image),
                                airsBeforeSeason: airsBeforeSeason, airsBeforeEpisode: airsBeforeEpisode,
                                airsAfterSeason: airsAfterSeason)
+        }
+    }
+
+    /// The base record of one series (`series/{id}`).
+    struct SeriesRecord: Decodable {
+        var id: Int?
+        var name: String?
+        var image: String?
+        var firstAired: String?
+        var overview: String?
+        var originalCountry: String?
+        var aliases: [Alias]?
+
+        struct Alias: Decodable { var name: String? }
+
+        enum CodingKeys: String, CodingKey { case id, name, image, firstAired, overview, originalCountry, aliases }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try? container.decode(Int.self, forKey: .id)
+            name = try? container.decode(String.self, forKey: .name)
+            image = try? container.decode(String.self, forKey: .image)
+            firstAired = try? container.decode(String.self, forKey: .firstAired)
+            overview = try? container.decode(String.self, forKey: .overview)
+            originalCountry = try? container.decode(String.self, forKey: .originalCountry)
+            aliases = try? container.decode([Alias].self, forKey: .aliases)
+        }
+
+        var candidate: SeriesCandidate? {
+            guard let id, let name = name?.nilIfBlank else { return nil }
+            let (plain, nameYear) = SeriesMatcher.splitYear(name)
+            return SeriesCandidate(id: id, name: plain, year: nameYear ?? firstAired.flatMap { Int($0.prefix(4)) },
+                                   aliases: (aliases ?? []).compactMap { $0.name?.nilIfBlank },
+                                   imageURL: TVDBClient.artworkURL(image), overview: overview?.nilIfBlank,
+                                   country: originalCountry?.nilIfBlank)
         }
     }
 

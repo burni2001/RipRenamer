@@ -643,7 +643,11 @@ final class ScanModel {
                         pendingSeriesChoices.append(key)
                     }
                 }
-                if group.candidates.isEmpty { group.error = "No TheTVDB match for \"\(query)\"" }
+                if group.candidates.isEmpty {
+                    group.error = "No TheTVDB match for \"\(query)\""
+                    // The choice window has a search field: let the user look for the series.
+                    if !pendingSeriesChoices.contains(key) { pendingSeriesChoices.append(key) }
+                }
                 // What was read from the files matched before stays: new files are compared next to it.
                 if let old = seriesGroups[key], old.selectedID == group.selectedID {
                     group.images = old.images
@@ -667,6 +671,19 @@ final class ScanModel {
             }
             progress = (progress.done + members.filter { !settledForMatch.contains($0.url) }.count, progress.total)
         }
+    }
+
+    /// The user searched in the choice window: the group's candidates become the results (name, TheTVDB ID or
+    /// link). Returns false when nothing was found; the old candidates stay then.
+    func searchSeries(_ text: String, groupKey: String, settings: AppSettings) async throws -> Bool {
+        let found = try await SeriesLookup.candidates(for: text, database: TVDBClient(apiKey: settings.tvdbKey))
+        guard !found.isEmpty, var group = seriesGroups[groupKey] else { return false }
+        let library = LibraryIndex.load(roots: settings.seriesFolders.map { URL(fileURLWithPath: $0) })
+        group.candidates = found
+        group.inLibrary = Set(found.filter { library.isInLibrary($0, query: group.query) }.map(\.id))
+        group.error = nil
+        seriesGroups[groupKey] = group
+        return true
     }
 
     /// The user picked another series for a group: remember it and number the files again.

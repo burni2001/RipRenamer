@@ -8,6 +8,10 @@ struct SeriesChoiceSheet: View {
     @Environment(AppSettings.self) private var settings
     let groupKey: String
     @State private var selection: Int?
+    @State private var searchText = ""
+    @State private var searching = false
+    @State private var searchMessage: String?
+    @State private var searchFailed = false
 
     var body: some View {
         let group = model.seriesGroups[groupKey]
@@ -16,6 +20,7 @@ struct SeriesChoiceSheet: View {
                 .font(.title2.bold())
             Text(subtitle(group))
                 .foregroundStyle(.secondary)
+            searchBar
             List(sorted(group), selection: $selection) { candidate in
                 CandidateRow(candidate: candidate, inLibrary: group?.inLibrary.contains(candidate.id) ?? false)
                     .tag(candidate.id)
@@ -39,12 +44,51 @@ struct SeriesChoiceSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 620, height: 520)
-        .onAppear { selection = sorted(group).first?.id }
+        .frame(width: 620, height: 570)
+        .onAppear {
+            selection = sorted(group).first?.id
+            if searchText.isEmpty { searchText = group?.query ?? "" }
+        }
+    }
+
+    /// Search TheTVDB again: by name, by TheTVDB ID or by a link to the series.
+    private var searchBar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                TextField("Search TheTVDB: name, ID or link", text: $searchText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { search() }
+                if searching { ProgressView().controlSize(.small) }
+            }
+            if let searchMessage {
+                Text(searchMessage).font(.caption).foregroundStyle(searchFailed ? Color.red : Color.secondary)
+            }
+        }
+    }
+
+    private func search() {
+        guard !searching, !searchText.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        searching = true
+        searchMessage = nil
+        Task {
+            defer { searching = false }
+            do {
+                if try await model.searchSeries(searchText, groupKey: groupKey, settings: settings) {
+                    selection = sorted(model.seriesGroups[groupKey]).first?.id
+                } else {
+                    searchFailed = false
+                    searchMessage = "No series found"
+                }
+            } catch {
+                searchFailed = true
+                searchMessage = error.localizedDescription
+            }
+        }
     }
 
     private func subtitle(_ group: SeriesGroup?) -> String {
         guard let group else { return "" }
+        if group.candidates.isEmpty { return "TheTVDB found no series for this name. Search for it below." }
         var text = "Several series on TheTVDB fit Season \(group.season). Your choice is remembered for this name."
         if !group.inLibrary.isEmpty { text += " Series you already have are listed first." }
         return text
