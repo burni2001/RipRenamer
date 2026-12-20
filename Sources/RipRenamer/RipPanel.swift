@@ -16,6 +16,8 @@ final class RipLog {
     private(set) var percent: Int?
     private(set) var elapsed = 0
     private(set) var remaining = -1
+    /// The script could not write to this folder (macOS blocks the background job): the panel shows a hint.
+    private(set) var writeFailPath: String?
 
     private var offset: UInt64 = 0
     private var partial = ""
@@ -26,7 +28,7 @@ final class RipLog {
 
     /// A new rip starts: the panel begins empty.
     func reset() {
-        lines = []; disc = ""; percent = nil; elapsed = 0; remaining = -1
+        lines = []; disc = ""; percent = nil; elapsed = 0; remaining = -1; writeFailPath = nil
         offset = 0; partial = ""
     }
 
@@ -62,6 +64,8 @@ final class RipLog {
         if line.hasPrefix("@DISC ") {
             disc = String(line.dropFirst(6))
             percent = nil; remaining = -1
+        } else if line.hasPrefix("@WRITEFAIL ") {
+            writeFailPath = String(line.dropFirst(11))
         } else if line.hasPrefix("@PROGRESS ") {
             let parts = line.dropFirst(10).split(separator: " ").compactMap { Int($0) }
             if parts.count == 3 { percent = parts[0]; elapsed = parts[1]; remaining = parts[2] }
@@ -96,6 +100,7 @@ struct RipPanel: View {
             handle
             VStack(alignment: .leading, spacing: 6) {
                 header
+                if let path = log.writeFailPath { writeFailNotice(path) }
                 output
             }
             .padding(.horizontal, 12)
@@ -139,6 +144,24 @@ struct RipPanel: View {
                 .buttonStyle(.borderless).help("Hide the MakeMKV panel (⇧⌘M)")
         }
         .font(.callout)
+    }
+
+    private func writeFailNotice(_ path: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+            Text("macOS blocks the background rip from writing to \(path). Give /bin/bash Full Disk Access, then start again. Or turn on “Run in Terminal” in Settings → Ripping.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Open Full Disk Access…") { Self.openFullDiskAccess() }
+        }
+        .padding(8)
+        .background(Color.yellow.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private static func openFullDiskAccess() {
+        let urls = ["x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles",
+                    "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"]
+        for text in urls { if let url = URL(string: text), NSWorkspace.shared.open(url) { return } }
     }
 
     private func timing(_ percent: Int) -> String {
