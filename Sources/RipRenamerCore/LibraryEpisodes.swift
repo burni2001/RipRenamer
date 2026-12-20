@@ -71,3 +71,44 @@ public enum LibraryEpisodes {
         return String(format: "S%02d: ", season) + ranges.joined(separator: ", ")
     }
 }
+
+extension OrderDetector {
+    /// Which numbering the library follows, judged only by the episode titles in the library file names:
+    /// "…S01E02.Darkness…" is DVD order when the DVD list has Darkness as episode 2 and the aired list has "Air (2)".
+    /// Needs titles that tell the two lists apart (at least two files, or the only one or two files of the library),
+    /// and all of them must agree. Nil when the titles don't decide.
+    public static func detectByTitles(files: [(season: Int, episode: Int, fileName: String)],
+                                      aired: [EpisodeInfo], dvd: [EpisodeInfo]) -> EpisodeOrder? {
+        var airedWins = 0, dvdWins = 0
+        for file in files {
+            let inAired = aired.first { $0.season == file.season && $0.number == file.episode }
+            let inDVD = dvd.first { $0.season == file.season && $0.number == file.episode }
+            let matchesAired = nameMatches(file.fileName, inAired)
+            let matchesDVD = nameMatches(file.fileName, inDVD)
+            if matchesAired && !matchesDVD { airedWins += 1 }
+            if matchesDVD && !matchesAired { dvdWins += 1 }
+        }
+        let decisive = airedWins + dvdWins
+        guard decisive >= 2 || (decisive == 1 && files.count <= 2) else { return nil }
+        if dvdWins > 0, airedWins == 0 { return .dvd }
+        if airedWins > 0, dvdWins == 0 { return .aired }
+        return nil
+    }
+
+    /// The file name contains the episode's title (in any language TheTVDB has it in), without a part number like "(1)".
+    static func nameMatches(_ fileName: String, _ episode: EpisodeInfo?) -> Bool {
+        guard let episode else { return false }
+        let haystack = " " + titleWords(fileName) + " "
+        return episode.allNames.contains { name in
+            let words = titleWords(name.replacingOccurrences(of: #"\(\s*(\d+|[ivx]+)\s*\)"#, with: " ", options: .regularExpression))
+            return words.count >= 3 && haystack.contains(" " + words + " ")
+        }
+    }
+
+    private static func titleWords(_ text: String) -> String {
+        let folded = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        var cleaned = ""
+        for character in folded { cleaned.append(character.isLetter || character.isNumber ? character : " ") }
+        return cleaned.split(separator: " ").joined(separator: " ")
+    }
+}

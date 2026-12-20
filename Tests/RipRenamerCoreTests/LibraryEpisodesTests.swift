@@ -73,3 +73,39 @@ import Testing
         #expect(LibraryEpisodes.existingFile(for: nil, season: 1, known: known) == nil)
     }
 }
+
+@Suite struct OrderFromLibraryTitlesTests {
+    private func ep(_ id: Int, _ number: Int, _ name: String) -> EpisodeInfo {
+        EpisodeInfo(id: id, season: 1, number: number, name: name, runtime: 44)
+    }
+
+    // Stargate Universe: the DVD list has the pilot as one episode, the aired list as three parts.
+    private let aired = [(1, "Air (1)"), (2, "Air (2)"), (3, "Air (3)"), (4, "Darkness"), (5, "Light"), (6, "Water")]
+    private let dvd = [(1, "Air"), (2, "Darkness"), (3, "Light"), (4, "Water")]
+
+    private func lists() -> ([EpisodeInfo], [EpisodeInfo]) {
+        let byName = Dictionary(uniqueKeysWithValues: ["Air", "Air (2)", "Air (3)", "Darkness", "Light", "Water"].enumerated().map { ($1, 10 + $0) })
+        return (aired.map { ep(byName[$0.1] ?? 0, $0.0, $0.1) }, dvd.map { ep(byName[$0.1] ?? 0, $0.0, $0.1) })
+    }
+
+    @Test func titlesInTheNamesSettleDVDOrder() {
+        let (airedList, dvdList) = lists()
+        let files = [(1, 1, "Stargate.Universe.2009.S01E01.Air.1080p.mkv"), (1, 2, "Stargate.Universe.2009.S01E02.Darkness.1080p.mkv"),
+                     (1, 3, "Stargate.Universe.2009.S01E03.Light.1080p.mkv"), (1, 4, "Stargate.Universe.2009.S01E04.Water.1080p.mkv")]
+        #expect(OrderDetector.detectByTitles(files: files, aired: airedList, dvd: dvdList) == .dvd)
+    }
+
+    @Test func titlesInTheNamesSettleAiredOrder() {
+        let (airedList, dvdList) = lists()
+        let files = [(1, 4, "Show - S01E04 - Darkness.mkv"), (1, 5, "Show - S01E05 - Light.mkv"), (1, 6, "Show - S01E06 - Water.mkv")]
+        #expect(OrderDetector.detectByTitles(files: files, aired: airedList, dvd: dvdList) == .aired)
+    }
+
+    @Test func namesWithoutTitlesDecideNothing() {
+        let (airedList, dvdList) = lists()
+        let files = [(1, 1, "Show.S01E01.mkv"), (1, 2, "Show.S01E02.mkv"), (1, 3, "Show.S01E03.mkv")]
+        #expect(OrderDetector.detectByTitles(files: files, aired: airedList, dvd: dvdList) == nil)
+        // The first episode alone is the same title in both lists.
+        #expect(OrderDetector.detectByTitles(files: [(1, 1, "Show.S01E01.Air.mkv")], aired: airedList, dvd: dvdList) == nil)
+    }
+}
