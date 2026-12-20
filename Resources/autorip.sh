@@ -53,6 +53,8 @@ if ! mkdir "$LOCKDIR" 2>/dev/null; then
 fi
 echo $$ > "$LOCKDIR/pid"
 trap 'rm -rf "$LOCKDIR"' EXIT
+# The panel of RipRenamer recognises this run by the PID: an older script without this line has no output there.
+[ "${PANEL:-0}" = 1 ] && echo "@START 2 $$"
 
 log() {
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"

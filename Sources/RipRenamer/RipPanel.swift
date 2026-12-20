@@ -18,6 +18,11 @@ final class RipLog {
     private(set) var remaining = -1
     /// The script could not write to this folder: the panel shows a hint.
     private(set) var writeFailPath: String?
+    /// The PID the script reported at its start (`@START version pid`). A running script with another PID, or none,
+    /// does not write to this log: it was started by an older version.
+    private(set) var startPID: Int32?
+    /// When the log was last written: the end of the last rip.
+    private(set) var modified: Date?
 
     private var offset: UInt64 = 0
     private var partial = ""
@@ -28,7 +33,7 @@ final class RipLog {
 
     /// A new rip starts: the panel begins empty.
     func reset() {
-        lines = []; disc = ""; percent = nil; elapsed = 0; remaining = -1; writeFailPath = nil
+        lines = []; disc = ""; percent = nil; elapsed = 0; remaining = -1; writeFailPath = nil; startPID = nil
         offset = 0; partial = ""
     }
 
@@ -41,6 +46,7 @@ final class RipLog {
     }
 
     private func readNew() {
+        modified = (try? FileManager.default.attributesOfItem(atPath: Self.logURL.path))?[.modificationDate] as? Date
         guard let handle = try? FileHandle(forReadingFrom: Self.logURL) else { return }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0
@@ -64,6 +70,8 @@ final class RipLog {
         if line.hasPrefix("@DISC ") {
             disc = String(line.dropFirst(6))
             percent = nil; remaining = -1
+        } else if line.hasPrefix("@START ") {
+            startPID = line.split(separator: " ").last.flatMap { Int32($0) }
         } else if line.hasPrefix("@WRITEFAIL ") {
             writeFailPath = String(line.dropFirst(11))
         } else if line.hasPrefix("@PROGRESS ") {
@@ -100,6 +108,7 @@ struct RipPanel: View {
             handle
             VStack(alignment: .leading, spacing: 6) {
                 header
+                if olderScriptRunning { olderScriptNotice }
                 if let path = log.writeFailPath { writeFailNotice(path) }
                 output
             }
@@ -128,12 +137,44 @@ struct RipPanel: View {
             .onEnded { _ in dragStart = nil })
     }
 
+    /// A script is running but did not announce itself in this log: an older version started it in Terminal.
+    private var olderScriptRunning: Bool {
+        guard monitor.isRunning, monitor.runningFor > 8 else { return false }
+        guard let pid = log.startPID else { return true }
+        return !monitor.pids.contains(pid)
+    }
+
+    /// The output belongs to a rip that is over, or to nothing that is running now.
+    private var showsOldOutput: Bool { !monitor.isRunning || olderScriptRunning }
+
+    private var olderScriptNotice: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+            Text("A rip started by an older version is running in Terminal. Its output can't be shown here. Stop it and start again to see it in this panel.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .background(Color.yellow.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private var title: String {
+        if olderScriptRunning { return "A rip is running (no output here)" }
+        if monitor.isRunning { return log.disc.isEmpty ? "Waiting for a disc…" : log.disc }
+        guard !log.lines.isEmpty || !log.disc.isEmpty else { return "MakeMKV is not running" }
+        guard let ended = log.modified else { return "Last rip" }
+        let style: Date.FormatStyle = Calendar.current.isDateInToday(ended) ? .dateTime.hour().minute()
+                                                                           : .dateTime.month().day().hour().minute()
+        return "Last rip (ended \(ended.formatted(style)))"
+    }
+
     private var header: some View {
         HStack(spacing: 10) {
             Image(systemName: "opticaldisc")
-            Text(log.disc.isEmpty ? (monitor.isRunning ? "Waiting for a disc…" : "MakeMKV is not running") : log.disc)
+            Text(title)
                 .fontWeight(.medium).lineLimit(1)
-            if let percent = log.percent {
+                .foregroundStyle(showsOldOutput ? .secondary : .primary)
+            if let percent = log.percent, !showsOldOutput {
                 ProgressView(value: Double(percent), total: 100).frame(maxWidth: 260)
                 Text(timing(percent)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
             }
@@ -164,7 +205,7 @@ struct RipPanel: View {
     }
 
     private var output: some View {
-        LogTextView(lines: log.lines)
+        LogTextView(lines: log.lines, dimmed: showsOldOutput)
             .padding(2)
             .background(Color(nsColor: .textBackgroundColor).opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
     }
@@ -174,8 +215,9 @@ struct RipPanel: View {
 /// appended (the selection stays), and the view follows the end unless you scrolled up.
 private struct LogTextView: NSViewRepresentable {
     let lines: [RipLog.Line]
+    var dimmed = false
 
-    final class Coordinator { var lastID = -1 }
+    final class Coordinator { var lastID = -1; var dimmed = false }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -197,7 +239,12 @@ private struct LogTextView: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let text = scroll.documentView as? NSTextView, let storage = text.textStorage else { return }
         let coordinator = context.coordinator
-        let attributes: [NSAttributedString.Key: Any] = [.font: text.font as Any, .foregroundColor: NSColor.labelColor]
+        let color: NSColor = dimmed ? .secondaryLabelColor : .labelColor
+        if coordinator.dimmed != dimmed {
+            coordinator.dimmed = dimmed
+            storage.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: storage.length))
+        }
+        let attributes: [NSAttributedString.Key: Any] = [.font: text.font as Any, .foregroundColor: color]
         let fresh: [RipLog.Line]
         if lines.isEmpty {
             // A new rip: start with an empty view.

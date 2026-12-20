@@ -9,9 +9,17 @@ final class RipMonitor {
 
     private(set) var isRunning = false
     private(set) var isStopping = false
+    /// The PIDs of the running script (the main process and its helpers) and for how long one has been running.
+    private(set) var pids: Set<Int32> = []
+    private(set) var runningFor: TimeInterval = 0
+    private var runningSince: Date?
 
     func refresh() async {
-        let running = await Self.scriptIsRunning()
+        let found = await Self.scriptPIDs()
+        let running = !found.isEmpty
+        if pids != found { pids = found }
+        if running { runningSince = runningSince ?? Date() } else { runningSince = nil }
+        runningFor = runningSince.map { Date().timeIntervalSince($0) } ?? 0
         if isRunning != running { isRunning = running }
         if !running { isStopping = false }
     }
@@ -41,8 +49,19 @@ final class RipMonitor {
         }
     }
 
-    private nonisolated static func scriptIsRunning() async -> Bool {
-        await run("/usr/bin/pgrep", ["-f", "autorip.sh"]) == 0
+    private nonisolated static func scriptPIDs() async -> Set<Int32> {
+        await Task.detached {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+            process.arguments = ["-f", "autorip.sh"]
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = FileHandle.nullDevice
+            do { try process.run() } catch { return [] }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return Set(String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { Int32($0) })
+        }.value
     }
 
     private nonisolated static func run(_ path: String, _ args: [String]) async -> Int32 {
