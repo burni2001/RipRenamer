@@ -1,12 +1,13 @@
 import SwiftUI
 import AppKit
 
-/// Starts the MakeMKV auto-rip script: as a launchd job with its output in the main window (default),
-/// or in Terminal (setting "Run in Terminal").
+/// Starts the MakeMKV auto-rip script in Terminal, in the background, and shows its output in the panel.
 ///
-/// In Terminal mode the script runs there on purpose: macOS asks for access to removable media for every title when
-/// MakeMKV (ad-hoc signed) reads a disc itself. Started from Terminal, which is signed by Apple, the
-/// permission of Terminal applies and stays. Terminal needs Full Disk Access once.
+/// The script runs in Terminal on purpose: macOS asks for access to removable media for every disc when
+/// MakeMKV (ad-hoc signed) reads a disc on behalf of RipRenamer or of a launchd job. Started from Terminal, which is
+/// signed by Apple, the permission of Terminal applies and stays. Terminal needs Full Disk Access once.
+/// The launcher script copies the full output (with the machine-readable panel lines) to rip.log, which the
+/// panel in the main window follows; Terminal itself shows the plain text and a compact percentage.
 @MainActor
 enum RipLauncher {
     static let defaultMakeMKVCon = "/Applications/MakeMKV.app/Contents/MacOS/makemkvcon"
@@ -60,18 +61,29 @@ enum RipLauncher {
 
             // Rips on an external disk: the script checks that the disk is mounted.
             let volume = volumeRoot(of: inbox)
-            if !defaults.bool(forKey: "ripInTerminal") {
-                try startJob(script: script, makemkvcon: makemkvcon, inbox: inbox, volume: volume, minLength: minLength)
-                return
-            }
+            let log = RipLog.logURL
+            try Data().write(to: log)
+            RipLog.shared.reset()
+
             let launcher = supportFolder.appendingPathComponent("Rip Discs.command")
-            let text = """
+            // tee and awk ignore Ctrl+C so that the last lines of a stopped rip still reach the log;
+            // the script itself gets the signal and stops makemkvcon.
+            let text = #"""
             #!/bin/bash
-            export MAKEMKVCON=\(quote(makemkvcon))
-            export OUTDIR=\(quote(inbox))
-            export VOLUME=\(quote(volume))
-            exec /bin/bash \(quote(script.path)) \(minLength)
-            """
+            export MAKEMKVCON=\#(quote(makemkvcon))
+            export OUTDIR=\#(quote(inbox))
+            export VOLUME=\#(quote(volume))
+            export PANEL=1
+            RIPLOG=\#(quote(log.path))
+            : > "$RIPLOG"
+            /bin/bash \#(quote(script.path)) \#(minLength) 2>&1 \
+              | ( trap '' INT; exec /usr/bin/tee -a "$RIPLOG" ) \
+              | ( trap '' INT; exec /usr/bin/awk '
+                  /^@DISC /     { if (p) { printf "\n"; p = 0 }; print "Disc: " substr($0, 7); fflush(); next }
+                  /^@PROGRESS / { printf "\r  %s %%   ", $2; p = 1; fflush(); next }
+                  /^@/          { next }
+                                { if (p) { printf "\n"; p = 0 }; print; fflush() }' )
+            """#
             try text.write(to: launcher, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: launcher.path)
 
@@ -79,60 +91,14 @@ enum RipLauncher {
                 alert("Terminal not found", "Open Terminal and run:\n\(launcher.path)")
                 return
             }
-            NSWorkspace.shared.open([launcher], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
+            // Terminal opens behind RipRenamer.
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = false
+            NSWorkspace.shared.open([launcher], withApplicationAt: terminal, configuration: configuration)
+            UserDefaults.standard.set(true, forKey: "ripPanelVisible")
         } catch {
             alert("Could not start ripping", error.localizedDescription)
         }
-    }
-
-    static let jobLabel = "com.riprenamer.rip"
-
-    /// Runs the script as a launchd agent. launchd, not RipRenamer, is then the responsible process, so macOS does
-    /// not ask about removable media for every title, and the rip goes on if the app quits. The output goes to
-    /// rip.log, which the panel in the main window follows.
-    private static func startJob(script: URL, makemkvcon: String, inbox: String, volume: String, minLength: Int) throws {
-        let log = RipLog.logURL
-        try Data().write(to: log)
-        RipLog.shared.reset()
-        let plist: [String: Any] = [
-            "Label": jobLabel,
-            "ProgramArguments": ["/bin/bash", script.path, String(minLength)],
-            "EnvironmentVariables": [
-                "MAKEMKVCON": makemkvcon, "OUTDIR": inbox, "VOLUME": volume, "PANEL": "1",
-                "HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin",
-            ],
-            "StandardOutPath": log.path,
-            "StandardErrorPath": log.path,
-            "RunAtLoad": true,
-        ]
-        let file = supportFolder.appendingPathComponent("\(jobLabel).plist")
-        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: file)
-        let domain = "gui/\(getuid())"
-        _ = launchctl(["bootout", "\(domain)/\(jobLabel)"])
-        let result = launchctl(["bootstrap", domain, file.path])
-        guard result.status == 0 else {
-            alert("Could not start ripping", "launchctl failed (\(result.status)): \(result.output)")
-            return
-        }
-        UserDefaults.standard.set(true, forKey: "ripPanelVisible")
-    }
-
-    /// Removes the finished job from launchd.
-    static func removeJob() {
-        _ = launchctl(["bootout", "gui/\(getuid())/\(jobLabel)"])
-    }
-
-    private static func launchctl(_ arguments: [String]) -> (status: Int32, output: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        process.arguments = arguments
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        do { try process.run() } catch { return (-1, error.localizedDescription) }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// "/Volumes/Name" for a folder on an external volume, otherwise empty (no mount check).
@@ -159,7 +125,6 @@ struct RipSettingsView: View {
     @Environment(AppSettings.self) private var settings
     @AppStorage("makemkvconPath") private var makemkvconPath = ""
     @AppStorage("ripMinLength") private var minLength = 600
-    @AppStorage("ripInTerminal") private var inTerminal = false
 
     var body: some View {
         Form {
@@ -170,12 +135,11 @@ struct RipSettingsView: View {
                 Stepper(value: $minLength, in: 0...7200, step: 60) {
                     LabeledContent("Skip titles shorter than", value: "\(minLength / 60) min")
                 }
-                Toggle("Run in Terminal", isOn: $inTerminal)
                 LabeledContent("Rips go to", value: settings.inboxFolder.isEmpty ? "Not set (Folders tab)" : settings.inboxFolder)
             } header: {
                 Text("Ripping")
             } footer: {
-                Text("Choose File → Start MakeMKV… (⇧⌘R). The output shows in a panel at the bottom of the main window (View → Show MakeMKV Panel, ⇧⌘M); the rip keeps running if you quit RipRenamer. With Run in Terminal the script runs in Terminal instead, because macOS can ask for access to removable media for every title when MakeMKV is started by an app: give Terminal Full Disk Access once (System Settings → Privacy & Security). Close the MakeMKV app while ripping. Each finished disc is ejected; Stop (or Ctrl+C in Terminal) ends it. If the panel says macOS blocks writing to the rips folder, add /bin/bash to System Settings → Privacy & Security → Full Disk Access (in the file picker press ⇧⌘G and type /bin/bash), or use Run in Terminal.")
+                Text("Choose File → Start MakeMKV… (⇧⌘R). The script runs in Terminal, which opens behind RipRenamer, and its output shows in a panel at the bottom of the main window (View → Show MakeMKV Panel, ⇧⌘M). It runs in Terminal because macOS asks for access to removable media for every disc when MakeMKV is started by another app: give Terminal Full Disk Access once (System Settings → Privacy & Security). Close the MakeMKV app while ripping. Each finished disc is ejected; Stop (or Ctrl+C in Terminal) ends it.")
             }
         }
         .formStyle(.grouped)
