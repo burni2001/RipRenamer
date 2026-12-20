@@ -109,3 +109,63 @@ import Testing
         #expect(OrderDetector.detectByTitles(files: [(1, 1, "Show.S01E01.Air.mkv")], aired: airedList, dvd: dvdList) == nil)
     }
 }
+
+@Suite struct SplitVersionTests {
+    private func file(_ index: Int, _ minutes: Double, disc: Int = 1) -> EpisodeFile {
+        EpisodeFile(id: "/rips/D\(disc)_t0\(index).mkv", disc: disc, titleIndex: index, duration: minutes * 60)
+    }
+
+    // Disc 1 of Stargate Universe: three parts and the extended version of the same pilot.
+    private var files: [EpisodeFile] { [file(0, 138), file(1, 44), file(2, 45), file(3, 44)] }
+
+    private func dvdList() -> [EpisodeInfo] {
+        [EpisodeInfo(id: 1, season: 1, number: 1, name: "Air", runtime: 138)]
+            + (2...6).map { EpisodeInfo(id: $0, season: 1, number: $0, name: "Episode \($0)", runtime: 44) }
+    }
+
+    private func airedList() -> [EpisodeInfo] {
+        [EpisodeInfo(id: 1, season: 1, number: 1, name: "Air (1)", runtime: 44),
+         EpisodeInfo(id: 2, season: 1, number: 2, name: "Air (2)", runtime: 45),
+         EpisodeInfo(id: 3, season: 1, number: 3, name: "Air (3)", runtime: 44)]
+            + (4...8).map { EpisodeInfo(id: $0, season: 1, number: $0, name: "Episode \($0)", runtime: 44) }
+    }
+
+    @Test func dvdOrderKeepsTheLongFileAndMakesThePartsExtras() {
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: dvdList())
+        #expect(result["/rips/D1_t00.mkv"]?.episode?.number == 1)
+        for index in 1...3 {
+            let part = result["/rips/D1_t0\(index).mkv"]
+            #expect(part?.episode == nil)
+            #expect(part?.likelyExtra == true)
+            #expect(part?.notes.first?.contains("Part \(index) of D1_t00.mkv (same episode, split version)") == true)
+        }
+    }
+
+    @Test func airedOrderTakesThePartsAndMakesTheLongFileAnExtra() {
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: airedList())
+        #expect([1, 2, 3].map { result["/rips/D1_t0\($0).mkv"]?.episode?.number } == [1, 2, 3])
+        let whole = result["/rips/D1_t00.mkv"]
+        #expect(whole?.episode == nil)
+        #expect(whole?.likelyExtra == true)
+        #expect(whole?.notes.first?.contains("Combined version of D1_t01.mkv, D1_t02.mkv, D1_t03.mkv") == true)
+    }
+
+    @Test func ordinaryDiscsAreLeftAlone() {
+        let episodes = (1...6).map { EpisodeInfo(id: $0, season: 1, number: $0, name: "Episode \($0)", runtime: 44) }
+        let plain = (0..<4).map { file($0, 44) }
+        #expect(EpisodeAssigner.splitVersions(plain, season: 1, userEpisodes: [], pinned: [:]).isEmpty)
+        let result = EpisodeAssigner.assign(files: plain, season: 1, episodes: episodes)
+        #expect((0..<4).map { result["/rips/D1_t0\($0).mkv"]?.episode?.number } == [1, 2, 3, 4])
+    }
+
+    @Test func ambiguousRunsAreIgnored() {
+        // Eight 22-minute episodes and a 44-minute file: many pairs add up to it, so nothing is a split version.
+        let many = (0..<8).map { file($0, 22) } + [file(8, 44)]
+        #expect(EpisodeAssigner.splitVersions(many, season: 1, userEpisodes: [], pinned: [:]).isEmpty)
+    }
+
+    @Test func partsOfOtherDiscsDoNotCount() {
+        let mixed = [file(0, 138, disc: 1), file(1, 44, disc: 2), file(2, 45, disc: 2), file(3, 44, disc: 2)]
+        #expect(EpisodeAssigner.splitVersions(mixed, season: 1, userEpisodes: [], pinned: [:]).isEmpty)
+    }
+}

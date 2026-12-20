@@ -82,6 +82,38 @@ public enum EpisodeAssigner {
             }
             return file
         }
+        // One long title and consecutive shorter titles of the same disc that add up to it: the same episode(s) twice
+        // (a pilot in one extended file and as its parts, a "play all" title). Only one of the two versions is matched.
+        let splits = splitVersions(files, season: season, userEpisodes: userEpisodes, pinned: pinned)
+        if !splits.isEmpty {
+            var extras: [String: EpisodeAssignment] = [:]
+            for split in splits {
+                let wholeName = URL(fileURLWithPath: split.whole.id).lastPathComponent
+                let wholeFits = episodes.contains { $0.season == season && runtimeScore(file: split.whole, episode: $0) >= 1 }
+                if wholeFits {
+                    // The list has the long version as one episode (DVD order): the parts are no episodes of their own.
+                    for (index, part) in split.parts.enumerated() {
+                        extras[part.id] = EpisodeAssignment(
+                            episode: nil, confidence: 0,
+                            notes: ["Part \(index + 1) of \(wholeName) (same episode, split version). Pick an episode by hand if it is one."],
+                            likelyExtra: true)
+                    }
+                } else {
+                    // The list has the parts as episodes of their own (aired order): the long file is the combined version.
+                    let names = split.parts.map { URL(fileURLWithPath: $0.id).lastPathComponent }.joined(separator: ", ")
+                    extras[split.whole.id] = EpisodeAssignment(
+                        episode: nil, confidence: 0,
+                        notes: ["Combined version of \(names). Pick an episode by hand if it is one."], likelyExtra: true)
+                }
+            }
+            let rest = files.filter { extras[$0.id] == nil }
+            var result = assign(files: rest, season: season, episodes: episodes,
+                                images: rawImages.filter { key, _ in rest.contains { $0.id == key } },
+                                outliers: outliers.filter { key, _ in rest.contains { $0.id == key } },
+                                userEpisodes: userEpisodes, pinned: pinned)
+            for (id, extra) in extras { result[id] = extra }
+            return result
+        }
         // A long file whose length fits no single episode but two consecutive ones: a double episode (a pilot in one
         // title). The two episodes are then taken; the other files are matched without them.
         let doubles = doubleEpisodes(files, season: season, episodes: episodes, images: rawImages, userEpisodes: userEpisodes)
@@ -856,6 +888,34 @@ public enum EpisodeAssigner {
         if diff <= runtimeTolerance { return 1 }
         if diff <= runtimeTolerance * 2 { return 0.3 }
         return 0
+    }
+
+    /// A long file of a disc and a run of consecutive shorter files of the same disc whose lengths add up to it
+    /// (within 5 %, two to five parts). Only when exactly one such run exists for the file.
+    static func splitVersions(_ files: [EpisodeFile], season: Int, userEpisodes: Set<String>,
+                              pinned: [String: Int]) -> [(whole: EpisodeFile, parts: [EpisodeFile])] {
+        guard season != 0 else { return [] }
+        func free(_ file: EpisodeFile) -> Bool { file.duration > 0 && !userEpisodes.contains(file.id) && pinned[file.id] == nil }
+        var used = Set<String>()
+        var found: [(whole: EpisodeFile, parts: [EpisodeFile])] = []
+        for whole in files.sorted(by: { $0.duration > $1.duration }) where free(whole) && !used.contains(whole.id) {
+            let pool = files.filter {
+                $0.id != whole.id && $0.disc == whole.disc && free($0) && !used.contains($0.id) && $0.duration < whole.duration * 0.75
+            }.sorted { order($0) < order($1) }
+            guard pool.count >= 2 else { continue }
+            var runs: [[EpisodeFile]] = []
+            for size in 2...min(5, pool.count) {
+                for start in 0...(pool.count - size) {
+                    let run = Array(pool[start..<start + size])
+                    if abs(run.reduce(0) { $0 + $1.duration } - whole.duration) <= whole.duration * 0.05 { runs.append(run) }
+                }
+            }
+            guard runs.count == 1 else { continue }
+            found.append((whole, runs[0]))
+            used.insert(whole.id)
+            runs[0].forEach { used.insert($0.id) }
+        }
+        return found
     }
 
     static func order(_ file: EpisodeFile) -> (Int, Int, String) {

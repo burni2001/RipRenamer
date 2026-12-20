@@ -1072,6 +1072,13 @@ final class ScanModel {
         }
         for item in members where !settledForMatch.contains(item.url) {
             let assignment = result[item.url.path]
+            if isDoubleCandidate(item), assignment?.episode == nil, assignment?.likelyExtra == true {
+                // The combined version of parts that are matched on their own: say so, take no episode.
+                episodeProposals[item.url] = EpisodeProposal(
+                    groupKey: groupKey, episodeID: nil, include: false, confidence: 0,
+                    notes: assignment?.notes ?? [], likelyExtra: true)
+                continue
+            }
             if isDoubleCandidate(item) {
                 // Only a double episode turns such a file into an episode; otherwise it stays untyped.
                 guard let first = assignment?.episode, let index = items.firstIndex(where: { $0.url == item.url }) else { continue }
