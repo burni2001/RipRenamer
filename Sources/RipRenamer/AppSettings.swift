@@ -19,6 +19,16 @@ final class AppSettings {
     /// TheTVDB series the user picked per search text, e.g. "doctor who" → 78804.
     var seriesChoices: [String: Int] { didSet { defaults.set(seriesChoices, forKey: Keys.seriesChoices) } }
 
+    /// The series chosen for this name, whichever disc or season of it the name came from.
+    func rememberedSeries(for name: String) -> Int? {
+        seriesChoices[SeriesKey.make(name)] ?? seriesChoices[name.lowercased()]
+    }
+
+    func rememberSeries(_ id: Int, for name: String) {
+        seriesChoices[name.lowercased()] = nil
+        seriesChoices[SeriesKey.make(name)] = id
+    }
+
     /// If set, the library test draws its seasons only from this series (e.g. "Futurama").
     var benchmarkSeries: String { didSet { defaults.set(benchmarkSeries, forKey: Keys.benchmarkSeries) } }
     /// Episode order found per series (TheTVDB ID as text → "default" or "dvd").

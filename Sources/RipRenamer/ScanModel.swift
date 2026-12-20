@@ -623,8 +623,13 @@ final class ScanModel {
                 lap("Series search (TheTVDB)", since: searchStart, detail: "\"\(query)\" S\(group.season)")
                 group.inLibrary = Set(group.candidates.filter { library.isInLibrary($0, query: query) }.map(\.id))
                 let hintSeries = Set(members.compactMap { labelHintSeries[$0.url] })
-                if let remembered = settings.seriesChoices[query.lowercased()],
-                   group.candidates.contains(where: { $0.id == remembered }) {
+                // The remembered series may not be among the search results (chosen by ID, link or another name).
+                let remembered = settings.rememberedSeries(for: query)
+                if let remembered, !group.candidates.contains(where: { $0.id == remembered }),
+                   let known = try? await database.series(id: remembered) {
+                    group.candidates.insert(known, at: 0)
+                }
+                if let remembered, group.candidates.contains(where: { $0.id == remembered }) {
                     group.selectedID = remembered
                     group.seriesConfidence = 1
                 } else if hintSeries.count == 1, let id = hintSeries.first, group.candidates.contains(where: { $0.id == id }) {
@@ -696,7 +701,7 @@ final class ScanModel {
         group.credits = [:]
         group.creditNames = [:]
         seriesGroups[groupKey] = group
-        settings.seriesChoices[group.query.lowercased()] = id
+        settings.rememberSeries(id, for: group.query)
         await loadEpisodes(groupKey: groupKey, settings: settings, database: TVDBClient(apiKey: settings.tvdbKey))
     }
 
