@@ -214,8 +214,9 @@ final class MainToolbarController: NSObject, NSToolbarDelegate {
             let title = s.ripRunning ? "Stop MakeMKV" : "Start MakeMKV"
             let help = !s.ripAvailable ? "MakeMKV not found. Install it or set its path in Settings."
                 : s.ripStopping ? "Stopping…" : title
-            set(item, label: title, palette: "MakeMKV", symbol: s.ripRunning ? "stop.circle.fill" : "opticaldisc", help: help,
-                enabled: s.ripAvailable && !s.ripStopping, color: s.ripRunning ? .systemRed : .systemBlue)
+            set(item, label: title, palette: "MakeMKV", symbol: s.ripRunning ? "stop.circle.fill" : "opticaldisc.fill", help: help,
+                enabled: s.ripAvailable && !s.ripStopping, color: s.ripRunning ? .systemRed : .systemBlue,
+                tintsBase: !s.ripRunning)
         case ID.details:
             set(item, label: "Details", symbol: "sidebar.right", help: "Show or hide the details panel", enabled: true)
         default:
@@ -225,9 +226,11 @@ final class MainToolbarController: NSObject, NSToolbarDelegate {
 
     /// Label, image, tooltip and state can change; the palette label stays fixed.
     private func set(_ item: NSToolbarItem, label: String, palette: String? = nil, symbol: String, help: String,
-                     enabled: Bool, color: NSColor? = nil) {
+                     enabled: Bool, color: NSColor? = nil, tintsBase: Bool = false) {
         var image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-        if let color, let tinted = image?.withSymbolConfiguration(.init(paletteColors: [.white, color])) {
+        // Circle symbols are white on a colored disc; the disc symbol has no disc behind it, so its base itself gets the color.
+        let layers: [NSColor] = tintsBase ? [color ?? .white, .white] : [.white, color ?? .white]
+        if color != nil, let tinted = image?.withSymbolConfiguration(.init(paletteColors: layers)) {
             image = tinted
         }
         if item.label != label { item.label = label }
