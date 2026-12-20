@@ -10,9 +10,13 @@ public struct EpisodeFile: Sendable, Equatable {
     public var audioTrackCount: Int
     /// The file is a long title nobody classed as an episode: it is only looked at as a double episode.
     public var doubleOnly: Bool
+    /// How many episodes of the season the library already holds in front of the first one that is missing
+    /// (E01-E04 found: 4). Used when the discs before this one are not in the folder.
+    public var precedingEpisodes: Int
 
     public init(id: String, disc: Int?, titleIndex: Int?, duration: TimeInterval, audioTrackCount: Int = 0,
-                doubleOnly: Bool = false) {
+                doubleOnly: Bool = false, precedingEpisodes: Int = 0) {
+        self.precedingEpisodes = precedingEpisodes
         self.doubleOnly = doubleOnly
         self.audioTrackCount = audioTrackCount
         self.id = id
@@ -880,11 +884,17 @@ public enum EpisodeAssigner {
         var next = 0
         var previous: Int?
         var guessing = false
+        let inLibrary = files.map(\.precedingEpisodes).max() ?? 0
         for disc in discs {
             let missing = disc - ((previous ?? 0) + 1)
             if missing > 0 {
-                next += Int((Double(missing) * filesPerDisc).rounded())
-                guessing = true
+                if previous == nil, inLibrary > 0 {
+                    // The earlier discs are in the library: this disc starts after the episodes found there.
+                    next += inLibrary
+                } else {
+                    next += Int((Double(missing) * filesPerDisc).rounded())
+                    guessing = true
+                }
             }
             for file in byDisc[disc]!.sorted(by: { order($0) < order($1) }) {
                 positions[file.id] = next

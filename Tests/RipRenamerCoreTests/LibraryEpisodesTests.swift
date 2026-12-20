@@ -1,0 +1,75 @@
+import Foundation
+import Testing
+@testable import RipRenamerCore
+
+@Suite struct LibraryEpisodesTests {
+    private func temp() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rr-lib-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private let sgu = SeriesCandidate(id: 83237, name: "Stargate Universe", year: 2009)
+
+    @Test func findsTheFolderByIDEvenWhenTheDiscNameIsAnAbbreviation() {
+        let folder = URL(fileURLWithPath: "/lib/Stargate Universe (2009) [tvdbid-83237]")
+        let index = LibraryIndex(entries: [LibraryIndex.parse(folder), LibraryIndex.parse(URL(fileURLWithPath: "/lib/Futurama"))])
+        #expect(LibraryEpisodes.entry(in: index, series: sgu, query: "Sgu")?.folder == folder)
+    }
+
+    @Test func findsTheFolderByNameAndYearWithoutID() {
+        let folder = URL(fileURLWithPath: "/lib/Stargate Universe (2009)")
+        let other = URL(fileURLWithPath: "/lib/Stargate Universe (1999)")
+        let index = LibraryIndex(entries: [LibraryIndex.parse(other), LibraryIndex.parse(folder)])
+        #expect(LibraryEpisodes.entry(in: index, series: sgu, query: "Sgu")?.folder == folder)
+        #expect(LibraryEpisodes.entry(in: LibraryIndex(entries: []), series: sgu, query: "Sgu") == nil)
+    }
+
+    @Test func parsesDoubleEpisodeNames() {
+        #expect(LibraryEpisodes.parse(fileName: "Show.S01E03E04.mkv")?.episodes == [3, 4])
+        #expect(LibraryEpisodes.parse(fileName: "Show - S01E03-E04 - Title.mkv")?.episodes == [3, 4])
+        #expect(LibraryEpisodes.parse(fileName: "Show S01E07-08.mkv")?.episodes == [7, 8])
+        #expect(LibraryEpisodes.parse(fileName: "Show.S02E05.Title.1080p.mkv")?.episodes == [5])
+        #expect(LibraryEpisodes.parse(fileName: "Show 1x04.mkv")?.episodes == [4])
+        #expect(LibraryEpisodes.parse(fileName: "movie.mkv") == nil)
+    }
+
+    @Test func readsTheKnownEpisodesOfOneSeason() throws {
+        let root = try temp()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let season = root.appendingPathComponent("Stargate Universe (2009) [tvdbid-83237]/Season 1")
+        let two = root.appendingPathComponent("Stargate Universe (2009) [tvdbid-83237]/Season 2")
+        try FileManager.default.createDirectory(at: season, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: two, withIntermediateDirectories: true)
+        for name in ["S01E01.Air.mkv", "S01E02.Darkness.mkv", "S01E03E04.Light.mkv"] {
+            try Data([0]).write(to: season.appendingPathComponent(name))
+        }
+        try Data([0]).write(to: two.appendingPathComponent("S02E01.mkv"))
+        let known = LibraryEpisodes.known(in: root.appendingPathComponent("Stargate Universe (2009) [tvdbid-83237]"), season: 1)
+        #expect(Set(known.keys) == [1, 2, 3, 4])
+        #expect(LibraryEpisodes.leadingRun(known) == 4)
+        #expect(LibraryEpisodes.summary(known, season: 1) == "S01: E01-E04")
+        #expect(LibraryEpisodes.leadingRun([2: "a"]) == 0)
+        #expect(LibraryEpisodes.summary([1: "a", 2: "b", 5: "c"], season: 1) == "S01: E01-E02, E05")
+    }
+}
+
+@Suite struct DiscStartFromLibraryTests {
+    private func episodes() -> [EpisodeInfo] {
+        (1...10).map { EpisodeInfo(id: 100 + $0, season: 1, number: $0, name: "Episode \($0)", runtime: 44) }
+    }
+
+    @Test func discTwoContinuesAfterTheEpisodesInTheLibrary() {
+        let files = (0..<6).map { (index: Int) in EpisodeFile(id: "t0\(index)", disc: 2, titleIndex: index, duration: 43 * 60, precedingEpisodes: 4) }
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: episodes())
+        #expect((0..<6).map { result["t0\($0)"]?.episode?.number } == [5, 6, 7, 8, 9, 10])
+    }
+
+    @Test func existingFileIsFoundForTheChosenEpisode() {
+        let known = [3: "S01E03.Light.mkv"]
+        let three = EpisodeInfo(id: 103, season: 1, number: 3, name: "Light", runtime: 44)
+        #expect(LibraryEpisodes.existingFile(for: three, season: 1, known: known) == "S01E03.Light.mkv")
+        #expect(LibraryEpisodes.existingFile(for: three, season: 2, known: known) == nil)
+        #expect(LibraryEpisodes.existingFile(for: nil, season: 1, known: known) == nil)
+    }
+}

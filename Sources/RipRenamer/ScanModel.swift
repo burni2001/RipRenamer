@@ -34,6 +34,8 @@ struct SeriesGroup: Equatable {
     var orderNote: String?
     /// Aired and DVD numbering differ for this season and the library didn't show which one it uses.
     var orderUnsettled = false
+    /// Episodes of this season already in the library folder of the series: number → file name.
+    var knownEpisodes: [Int: String] = [:]
     /// The DVD numbering that was left unused when the order stayed unsettled, to show what a file would be called in it.
     var unsettledAlt: [EpisodeInfo] = []
 
@@ -785,6 +787,7 @@ final class ScanModel {
                 }
             }
             lap("Episode list (TheTVDB)", since: episodesStart, detail: "\(detail), \(group.episodes.count) episodes")
+            group.knownEpisodes = libraryKnownEpisodes(group: group, series: series, settings: settings)
             group.error = nil
             // TMDB's runtimes are closer to the real files; its numbering is the aired one.
             if !settings.tmdbKey.isEmpty, !numberedByTMDB {
@@ -882,13 +885,18 @@ final class ScanModel {
         }
     }
 
+    /// The episodes of this season that the library folder of the series already holds (number → file name).
+    private func libraryKnownEpisodes(group: SeriesGroup, series: SeriesCandidate, settings: AppSettings) -> [Int: String] {
+        let index = LibraryIndex.load(roots: settings.seriesFolders.map { URL(fileURLWithPath: $0) })
+        guard let entry = LibraryEpisodes.entry(in: index, series: series, query: group.query) else { return [:] }
+        let scanned = Set(episodeItems.filter { ScanModel.groupKey(for: $0) == group.key }.map(\.url))
+        return LibraryEpisodes.known(in: entry.folder, season: group.season, excluding: scanned)
+    }
+
     /// Named files ("S03E17") of this season in the library folder of the series, not the files being scanned.
     private func libraryNamedFiles(group: SeriesGroup, series: SeriesCandidate, settings: AppSettings) -> [(url: URL, episode: Int)] {
         let index = LibraryIndex.load(roots: settings.seriesFolders.map { URL(fileURLWithPath: $0) })
-        let hits = index.matches(for: group.query)
-        guard let entry = hits.first(where: { $0.tvdbID == series.id })
-                ?? hits.first(where: { $0.year != nil && $0.year == series.year })
-                ?? (hits.count == 1 ? hits[0] : nil) else { return [] }
+        guard let entry = LibraryEpisodes.entry(in: index, series: series, query: group.query) else { return [] }
         let scanned = Set(episodeItems.filter { ScanModel.groupKey(for: $0) == group.key }.map(\.url))
         var named: [(url: URL, episode: Int)] = []
         for url in Scanner.findVideos(in: entry.folder) where !scanned.contains(url) {
@@ -1097,7 +1105,8 @@ final class ScanModel {
         let files = members.map {
             EpisodeFile(id: $0.url.path, disc: $0.label.disc, titleIndex: $0.label.titleIndex,
                         duration: $0.info?.duration ?? 0, audioTrackCount: $0.info?.audio.count ?? 0,
-                        doubleOnly: isDoubleCandidate($0))
+                        doubleOnly: isDoubleCandidate($0),
+                        precedingEpisodes: LibraryEpisodes.leadingRun(group.knownEpisodes))
         }
         let memberPaths = Set(members.map { $0.url.path })
         let outliers = AudioOutlier.find(Dictionary(members.compactMap { item in
@@ -1145,6 +1154,13 @@ final class ScanModel {
             }
             var confidence = min(assignment?.confidence ?? 0, group.seriesConfidence)
             var notes = assignment?.notes ?? []
+            // Taken from the library already: check it, never pre-select it.
+            for episode in [assignment?.episode, assignment?.secondEpisode] {
+                if let file = LibraryEpisodes.existingFile(for: episode, season: group.season, known: group.knownEpisodes) {
+                    confidence = min(confidence, 0.4)
+                    notes.append("Already in library: \(file)")
+                }
+            }
             // The episode may be right but its number depends on an order nobody confirmed: never rename on its own.
             // Only when the chosen episode would have another number in the other order: the group's note says why.
             if group.orderUnsettled {
