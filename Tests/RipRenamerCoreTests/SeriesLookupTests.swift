@@ -60,3 +60,19 @@ private struct LookupDatabase: SeriesDatabase {
         #expect(try await SeriesLookup.candidates(for: "", database: database).isEmpty)
     }
 }
+
+@Suite struct SeriesKeyTests {
+    @Test func discsAndSeasonsOfOneSeriesShareAKey() {
+        let names = ["Doctor Who", "DOCTOR_WHO", "Doctor Who - Disc 2", "Doctor Who S4D1", "Doctor Who S4D2",
+                     "Doctor Who Staffel 4 DVD 2", "Doctor Who BD1", "Doctor Who Blu-ray Disc 2", "doctor-who season 4 disc 1",
+                     "Doctor Who D2"]
+        for name in names { #expect(SeriesKey.make(name) == "doctor who", "\(name)") }
+    }
+
+    @Test func titleNumbersAndYearsStay() {
+        #expect(SeriesKey.make("Babylon 5 Season 2 Disc 1") == "babylon 5")
+        #expect(SeriesKey.make("Doctor Who (2005) S1D2") == "doctor who 2005")
+        #expect(SeriesKey.make("Verrückt nach Clara") == SeriesKey.make("Verrueckt nach Clara".replacingOccurrences(of: "ue", with: "u")))
+        #expect(SeriesKey.make("Disc 1") == "disc 1")
+    }
+}
