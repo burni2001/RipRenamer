@@ -175,7 +175,7 @@ struct RipSettingsView: View {
             } header: {
                 Text("Ripping")
             } footer: {
-                Text("Choose File → Start MakeMKV… (⇧⌘R). The output shows in a panel at the bottom of the main window (View → Show MakeMKV Panel, ⇧⌘M); the rip keeps running if you quit RipRenamer. With Run in Terminal the script runs in Terminal instead, because macOS can ask for access to removable media for every title when MakeMKV is started by an app: give Terminal Full Disk Access once (System Settings → Privacy & Security). Close the MakeMKV app while ripping. Each finished disc is ejected; Stop (or Ctrl+C in Terminal) ends it.")
+                Text("Choose File → Start MakeMKV… (⇧⌘R). The output shows in a panel at the bottom of the main window (View → Show MakeMKV Panel, ⇧⌘M); the rip keeps running if you quit RipRenamer. With Run in Terminal the script runs in Terminal instead, because macOS can ask for access to removable media for every title when MakeMKV is started by an app: give Terminal Full Disk Access once (System Settings → Privacy & Security). Close the MakeMKV app while ripping. Each finished disc is ejected; Stop (or Ctrl+C in Terminal) ends it. If the panel says macOS blocks writing to the rips folder, add /bin/bash to System Settings → Privacy & Security → Full Disk Access (in the file picker press ⇧⌘G and type /bin/bash), or use Run in Terminal.")
             }
         }
         .formStyle(.grouped)

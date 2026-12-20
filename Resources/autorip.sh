@@ -106,6 +106,7 @@ ensure_target() {
   local err
   err="$(mkdir -p "$target" 2>&1)" && : > "$target/.probe" 2>/dev/null && rm -f "$target/.probe" && return 0
   log "FEHLER: Arbeitsordner $target nicht beschreibbar. mkdir: ${err:-ok}"
+  [ "${PANEL:-0}" = 1 ] && echo "@WRITEFAIL $OUTDIR"
   log "    Benutzer: $(id)"
   log "    $(ls -ld "$OUTDIR" 2>&1)"
   log "    $(ls -ld "$target" 2>&1)"
@@ -119,7 +120,9 @@ trap 'echo; [ -n "$mkpid" ] && kill -TERM "$mkpid" 2>/dev/null; log "Beendet."; 
 caffeinate -i -w $$ &
 
 # Start diagnostics: who runs the script and can it write to the target?
-log "Start: Benutzer $(id -un), Ziel $OUTDIR, Schreibtest: $( : > "$OUTDIR/.probe" 2>&1 && rm -f "$OUTDIR/.probe" && echo ok || echo FEHLGESCHLAGEN)"
+start_test="$( : > "$OUTDIR/.probe" 2>&1 && rm -f "$OUTDIR/.probe" && echo ok || echo FEHLGESCHLAGEN)"
+log "Start: Benutzer $(id -un), Ziel $OUTDIR, Schreibtest: $start_test"
+[ "$start_test" != ok ] && [ "${PANEL:-0}" = 1 ] && echo "@WRITEFAIL $OUTDIR"
 log "Warte auf Discs … (Ziel: $OUTDIR, Mindestlänge: ${MINLENGTH}s, Beenden mit Ctrl+C)"
 
 while true; do
