@@ -1208,6 +1208,11 @@ final class ScanModel {
         }
     }
 
+    /// State of the "check all" box in the table header (nil: some files checked).
+    var checkAllState: Bool? {
+        RowChecking.combined(items.filter { hasProposal($0) && newName(for: $0) != nil }.map(isIncluded))
+    }
+
     var hasCheckableItems: Bool {
         items.contains { hasProposal($0) && newName(for: $0) != nil }
     }

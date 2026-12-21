@@ -505,6 +505,13 @@ final class LibraryModel {
     // MARK: - Check all
 
     /// Checks or unchecks every checkable row the table shows ("Show changes only" respected).
+    /// State of the "check all" box in the table header (nil: some rows checked).
+    var checkAllState: Bool? {
+        mode == .movies
+            ? RowChecking.state(of: movies, visible: Set(visibleMovies.map(\.id)), pending: pending)
+            : RowChecking.state(of: entries, visible: Set(visibleEntries.map(\.id)), pending: pending)
+    }
+
     func setAllIncluded(_ value: Bool) {
         if mode == .movies {
             RowChecking.setAll(value, in: &movies, visible: Set(visibleMovies.map(\.id)), pending: pending)

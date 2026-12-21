@@ -18,6 +18,43 @@ struct LibraryView: View {
     @Environment(ScanModel.self) private var scanModel
     @State private var model = LibraryModel.shared
     @State private var confirmRename = false
+    /// Empty: the order the folders were found in.
+    @State private var movieSort: [LibraryColumnComparator<LibraryMovie>] = []
+    @State private var entrySort: [LibraryColumnComparator<LibraryEntry>] = []
+    @AppStorage("librarySort") private var sortJSON = ""
+
+    private var sort: (column: LibrarySortColumn, ascending: Bool)? {
+        model.mode == .movies ? movieSort.first.map { ($0.column, $0.order == .forward) }
+                              : entrySort.first.map { ($0.column, $0.order == .forward) }
+    }
+
+    /// One sort for both tables, remembered between launches.
+    private func saveSort(_ column: LibrarySortColumn?, forward: Bool) {
+        let state = column.map { TableSortState(column: $0, ascending: forward) }
+        sortJSON = state.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        if let column {
+            let order: SortOrder = forward ? .forward : .reverse
+            if movieSort.first?.column != column || movieSort.first?.order != order { movieSort = [.init(column: column, order: order)] }
+            if entrySort.first?.column != column || entrySort.first?.order != order { entrySort = [.init(column: column, order: order)] }
+        }
+    }
+
+    private var sortedMovies: [LibraryMovie] {
+        guard let sort else { return model.visibleMovies }
+        return TableSorting.sorted(model.visibleMovies, ascending: sort.ascending,
+                                   key: { sort.column.key($0) }, fileName: { $0.video.lastPathComponent })
+    }
+
+    private var sortedEntries: [LibraryEntry] {
+        guard let sort else { return model.visibleEntries }
+        return TableSorting.sorted(model.visibleEntries, ascending: sort.ascending,
+                                   key: { sort.column.key($0) }, fileName: { $0.url.path })
+    }
+
+    private var headerCheckbox: some View {
+        HeaderCheckbox(state: model.checkAllState, enabled: !model.isEmpty) { model.setAllIncluded($0) }
+            .frame(width: 0, height: 0)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,7 +76,14 @@ struct LibraryView: View {
         } message: {
             Text("\(model.fileCount) files and \(model.folderCount) folders will be renamed. Nothing is moved to another volume; Undo restores the old names.")
         }
+        .onChange(of: movieSort) { saveSort(movieSort.first?.column, forward: movieSort.first?.order != .reverse) }
+        .onChange(of: entrySort) { saveSort(entrySort.first?.column, forward: entrySort.first?.order != .reverse) }
         .onAppear {
+            if let data = sortJSON.data(using: .utf8), let saved = try? JSONDecoder().decode(TableSortState.self, from: data) {
+                let order: SortOrder = saved.ascending ? .forward : .reverse
+                movieSort = [.init(column: saved.column, order: order)]
+                entrySort = [.init(column: saved.column, order: order)]
+            }
             model.onJournalChange = { [scanModel, model] in
                 scanModel.canUndo = model.renamer.lastUndoable() != nil
             }
@@ -47,7 +91,7 @@ struct LibraryView: View {
     }
 
     private var table: some View {
-        Table(model.visibleMovies, selection: $model.selection) {
+        Table(sortedMovies, selection: $model.selection, sortOrder: $movieSort) {
             TableColumn("") { (movie: LibraryMovie) in
                 Toggle("", isOn: Binding(get: { movie.willRename },
                                          set: { model.setIncluded($0, for: movie.id) }))
@@ -55,7 +99,7 @@ struct LibraryView: View {
                     .disabled(![.rename, .check].contains(movie.status) || model.pending.contains(movie.id))
             }
             .width(24)
-            TableColumn("Status") { (movie: LibraryMovie) in
+            TableColumn("Status", sortUsing: LibraryColumnComparator<LibraryMovie>(column: .status)) { (movie: LibraryMovie) in
                 if model.pending.contains(movie.id) {
                     Text("Looking up…").foregroundStyle(.secondary)
                 } else {
@@ -63,7 +107,7 @@ struct LibraryView: View {
                 }
             }
                 .width(min: 70, ideal: 80)
-            TableColumn("Current Name") { (movie: LibraryMovie) in
+            TableColumn("Current Name", sortUsing: LibraryColumnComparator<LibraryMovie>(column: .current)) { (movie: LibraryMovie) in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(movie.video.lastPathComponent)
                     if let folder = movie.folderOperation?.source ?? movie.folder {
@@ -73,7 +117,7 @@ struct LibraryView: View {
                 .help(movie.video.path)
             }
             .width(min: 200, ideal: 340)
-            TableColumn("New Name") { (movie: LibraryMovie) in
+            TableColumn("New Name", sortUsing: LibraryColumnComparator<LibraryMovie>(column: .new)) { (movie: LibraryMovie) in
                 VStack(alignment: .leading, spacing: 1) {
                     if let name = movie.newFileName, name != movie.video.lastPathComponent {
                         ChangedName(old: movie.video.lastPathComponent, new: name)
@@ -88,7 +132,7 @@ struct LibraryView: View {
                 .help(movie.newFileName ?? "")
             }
             .width(min: 200, ideal: 380)
-            TableColumn("Confidence") { (movie: LibraryMovie) in
+            TableColumn("Confidence", sortUsing: LibraryColumnComparator<LibraryMovie>(column: .confidence)) { (movie: LibraryMovie) in
                 if movie.selected != nil {
                     Text("\(Int((movie.confidence * 100).rounded())) %").monospacedDigit()
                         .foregroundStyle(movie.confidence >= Classifier.askThreshold ? Color.primary : Color.orange)
@@ -97,7 +141,7 @@ struct LibraryView: View {
                 }
             }
             .width(min: 50, ideal: 70)
-            TableColumn("Notes") { (movie: LibraryMovie) in
+            TableColumn("Notes", sortUsing: LibraryColumnComparator<LibraryMovie>(column: .notes)) { (movie: LibraryMovie) in
                 Text(movie.problems.joined(separator: "; "))
                     .foregroundStyle(movie.status == .conflict ? Color.red : Color.secondary)
                     .help(movie.problems.joined(separator: "\n"))
@@ -109,6 +153,7 @@ struct LibraryView: View {
         } primaryAction: { ids in
             NSWorkspace.shared.activateFileViewerSelecting(Array(ids))
         }
+        .background(headerCheckbox)
         .overlay {
             if model.isEmpty && !model.isWorking {
                 ContentUnavailableView {
@@ -123,7 +168,7 @@ struct LibraryView: View {
     }
 
     private var seriesTable: some View {
-        Table(model.visibleEntries, selection: $model.selection) {
+        Table(sortedEntries, selection: $model.selection, sortOrder: $entrySort) {
             TableColumn("") { (entry: LibraryEntry) in
                 Toggle("", isOn: Binding(get: { entry.willRename },
                                          set: { model.setIncluded($0, for: entry.id) }))
@@ -131,7 +176,7 @@ struct LibraryView: View {
                     .disabled(![.rename, .check].contains(entry.status) || model.pending.contains(entry.id))
             }
             .width(24)
-            TableColumn("Status") { (entry: LibraryEntry) in
+            TableColumn("Status", sortUsing: LibraryColumnComparator<LibraryEntry>(column: .status)) { (entry: LibraryEntry) in
                 if model.pending.contains(entry.id) {
                     Text("Looking up…").foregroundStyle(.secondary)
                 } else {
@@ -139,7 +184,7 @@ struct LibraryView: View {
                 }
             }
             .width(min: 70, ideal: 80)
-            TableColumn("Current Name") { (entry: LibraryEntry) in
+            TableColumn("Current Name", sortUsing: LibraryColumnComparator<LibraryEntry>(column: .current)) { (entry: LibraryEntry) in
                 Label {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(entry.url.lastPathComponent)
@@ -156,7 +201,7 @@ struct LibraryView: View {
                 .help(entry.url.path)
             }
             .width(min: 220, ideal: 360)
-            TableColumn("New Name") { (entry: LibraryEntry) in
+            TableColumn("New Name", sortUsing: LibraryColumnComparator<LibraryEntry>(column: .new)) { (entry: LibraryEntry) in
                 Group {
                     if let name = entry.newName, name != entry.url.lastPathComponent {
                         ChangedName(old: entry.url.lastPathComponent, new: name)
@@ -167,7 +212,7 @@ struct LibraryView: View {
                 .help(entry.newName ?? "")
             }
             .width(min: 200, ideal: 400)
-            TableColumn("Confidence") { (entry: LibraryEntry) in
+            TableColumn("Confidence", sortUsing: LibraryColumnComparator<LibraryEntry>(column: .confidence)) { (entry: LibraryEntry) in
                 if entry.kind != .season, entry.confidence > 0 {
                     Text("\(Int((entry.confidence * 100).rounded())) %").monospacedDigit()
                         .foregroundStyle(entry.confidence >= Classifier.askThreshold ? Color.primary : Color.orange)
@@ -176,7 +221,7 @@ struct LibraryView: View {
                 }
             }
             .width(min: 50, ideal: 70)
-            TableColumn("Notes") { (entry: LibraryEntry) in
+            TableColumn("Notes", sortUsing: LibraryColumnComparator<LibraryEntry>(column: .notes)) { (entry: LibraryEntry) in
                 Text(entry.problems.joined(separator: "; "))
                     .foregroundStyle(entry.status == .conflict ? Color.red : Color.secondary)
                     .help(entry.problems.joined(separator: "\n"))
@@ -188,6 +233,7 @@ struct LibraryView: View {
         } primaryAction: { ids in
             NSWorkspace.shared.activateFileViewerSelecting(Array(ids))
         }
+        .background(headerCheckbox)
         .sheet(item: Binding(get: { model.pendingSeriesChoices.first.map(PendingFolder.init) }, set: { _ in })) {
             LibrarySeriesChoiceSheet(folder: $0.id)
         }
@@ -462,6 +508,19 @@ struct LibraryView: View {
 }
 
 private struct PendingFolder: Identifiable { let id: URL }
+
+/// Sorting is done by `TableSorting` (missing values last, stable by name); this only carries the column.
+struct LibraryColumnComparator<Row>: SortComparator, Hashable {
+    var column: LibrarySortColumn
+    var order: SortOrder = .forward
+
+    func compare(_ lhs: Row, _ rhs: Row) -> ComparisonResult { .orderedSame }
+}
+
+private struct TableSortState: Codable {
+    var column: LibrarySortColumn
+    var ascending: Bool
+}
 
 /// Asks which TheTVDB series a library folder is, when the search found several.
 private struct LibrarySeriesChoiceSheet: View {

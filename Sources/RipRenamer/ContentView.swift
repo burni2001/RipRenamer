@@ -99,6 +99,19 @@ struct ContentView: View {
     private var table: some View {
         Table(sortedItems, selection: Bindable(model).selection, sortOrder: $sortOrder, columnCustomization: $columnCustomization) {
             // Default order, widths and visibility follow Bernhard's layout of 2026-12-08.
+            // Checkmarks; the header holds the "check all" box (HeaderCheckbox finds this narrow untitled column).
+            TableColumn("") { (item: ScanItem) in
+                if model.hasProposal(item), model.newName(for: item) != nil {
+                    Toggle("", isOn: Binding(
+                        get: { model.isIncluded(item) },
+                        set: { model.setIncluded($0, for: item) }))
+                        .labelsHidden()
+                        .toggleStyle(.checkbox)
+                }
+            }
+            .width(24)
+            .customizationID("check")
+            .disabledCustomizationBehavior(.all)
             Group {
             TableColumn("Type", sortUsing: ColumnComparator(column: .type)) { (item: ScanItem) in TypeBadge(model: model, item: item) }
                 .width(min: 70, ideal: 82)
@@ -118,6 +131,8 @@ struct ContentView: View {
                 .width(min: 200, ideal: 344)
                 .customizationID("newname")
             .disabledCustomizationBehavior(.visibility)
+            }
+            Group {
             TableColumn("Confidence", sortUsing: ColumnComparator(column: .confidence)) { (item: ScanItem) in
                 if let value = model.confidence(for: item) {
                     Text("\(Int((value * 100).rounded())) %").monospacedDigit()
@@ -128,8 +143,6 @@ struct ContentView: View {
             }
             .width(min: 50, ideal: 60)
             .customizationID("confidence")
-            }
-            Group {
             TableColumn("Video", sortUsing: ColumnComparator(column: .video)) { (item: ScanItem) in
                 Text(item.quality.map { [$0.resolution, $0.video].compactMap { $0 }.joined(separator: " ") } ?? "–")
             }
@@ -174,6 +187,9 @@ struct ContentView: View {
                 .customizationID("inspector-spacer")
                 .disabledCustomizationBehavior(.all)
         }
+        .background(
+            HeaderCheckbox(state: model.checkAllState, enabled: model.hasCheckableItems) { model.setAllIncluded($0) }
+                .frame(width: 0, height: 0))
         .onAppear {
             model.settingsRef = settings
             model.checkInterruptedRuns()
@@ -429,17 +445,10 @@ private struct NewNameCell: View {
     var body: some View {
         if model.hasProposal(item) {
             if let name = model.newName(for: item) {
-                HStack(spacing: 6) {
-                    Toggle("", isOn: Binding(
-                        get: { model.isIncluded(item) },
-                        set: { model.setIncluded($0, for: item) }))
-                        .labelsHidden()
-                        .toggleStyle(.checkbox)
-                    Text(name)
-                        .foregroundStyle((model.confidence(for: item) ?? 0) >= Classifier.askThreshold
-                                         ? Color.primary : Color.orange)
-                        .help(name)
-                }
+                Text(name)
+                    .foregroundStyle((model.confidence(for: item) ?? 0) >= Classifier.askThreshold
+                                     ? Color.primary : Color.orange)
+                    .help(name)
             } else {
                 Text(model.matchError(for: item) ?? "No match").foregroundStyle(.orange)
             }

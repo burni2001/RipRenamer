@@ -69,3 +69,38 @@ private func tagged(_ choice: ReleaseTagChoice?, group: String?, settingsTag: St
     #expect(rows.map(\.include) == [false, false, nil, nil, nil, nil])
     #expect(!rows[0].willRename)
 }
+
+@Test func checkAllStateFollowsVisibleCheckableRows() {
+    func movie(_ name: String, _ status: LibraryMovie.Status, include: Bool? = nil) -> LibraryMovie {
+        var movie = LibraryMovie(video: URL(fileURLWithPath: "/x/\(name).mkv"), folder: nil,
+                                 parsed: MovieNameParser.parse(name))
+        movie.status = status
+        movie.include = include
+        return movie
+    }
+    let all = Set(["a", "b", "c", "d"].map { URL(fileURLWithPath: "/x/\($0).mkv") })
+    // A rename row counts as checked until unchecked, a check row as unchecked; others don't count.
+    #expect(RowChecking.state(of: [movie("a", .rename), movie("c", .conflict)], visible: all) == true)
+    #expect(RowChecking.state(of: [movie("a", .rename), movie("b", .check)], visible: all) == nil)
+    #expect(RowChecking.state(of: [movie("a", .rename, include: false), movie("b", .check)], visible: all) == false)
+    #expect(RowChecking.state(of: [movie("d", .unchanged)], visible: all) == false)
+    #expect(RowChecking.state(of: [movie("a", .rename), movie("b", .check)], visible: all,
+                              pending: [URL(fileURLWithPath: "/x/b.mkv")]) == true)
+    #expect(RowChecking.combined([]) == false && RowChecking.combined([true, true]) == true)
+}
+
+@Test func libraryRowsSortByStatusAndName() {
+    func movie(_ name: String, _ status: LibraryMovie.Status) -> LibraryMovie {
+        var movie = LibraryMovie(video: URL(fileURLWithPath: "/x/\(name).mkv"), folder: nil,
+                                 parsed: MovieNameParser.parse(name))
+        movie.status = status
+        return movie
+    }
+    let rows = [movie("b", .unchanged), movie("a", .rename), movie("c", .check), movie("d", .conflict)]
+    let byStatus = TableSorting.sorted(rows, ascending: true, key: { LibrarySortColumn.status.key($0) },
+                                       fileName: { $0.video.lastPathComponent })
+    #expect(byStatus.map(\.video.lastPathComponent) == ["c.mkv", "d.mkv", "a.mkv", "b.mkv"])
+    let byName = TableSorting.sorted(rows, ascending: false, key: { LibrarySortColumn.current.key($0) },
+                                     fileName: { $0.video.lastPathComponent })
+    #expect(byName.map(\.video.lastPathComponent) == ["d.mkv", "c.mkv", "b.mkv", "a.mkv"])
+}

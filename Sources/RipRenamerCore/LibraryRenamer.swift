@@ -723,4 +723,54 @@ public enum RowChecking {
             rows[index].include = value
         }
     }
+
+    /// State of the "check all" box: true when every checkable row in `visible` is checked, false when none is
+    /// (or there is none), nil when some are.
+    public static func state<Row: CheckableRow>(of rows: [Row], visible: Set<URL>, pending: Set<URL> = []) -> Bool? {
+        let checks = rows.filter { visible.contains($0.id) && $0.canCheck && !pending.contains($0.id) }
+            .map { $0.include ?? ($0.status == .rename) }
+        return combined(checks)
+    }
+
+    /// true when all are true, false when none is (or the list is empty), nil when mixed.
+    public static func combined(_ checks: [Bool]) -> Bool? {
+        if checks.isEmpty || checks.allSatisfy({ !$0 }) { return false }
+        return checks.allSatisfy { $0 } ? true : nil
+    }
+}
+
+/// Columns the Rename Library tables can be sorted by.
+public enum LibrarySortColumn: String, Codable, Sendable, CaseIterable {
+    case status, current, new, confidence, notes
+
+    /// Rows that need a look first.
+    public static func rank(_ status: LibraryMovie.Status) -> Double {
+        switch status {
+        case .check: return 0
+        case .conflict: return 1
+        case .rename: return 2
+        case .unchanged: return 3
+        case .skipped: return 4
+        }
+    }
+
+    public func key(_ movie: LibraryMovie) -> [SortValue] {
+        switch self {
+        case .status: return [.number(Self.rank(movie.status))]
+        case .current: return [.text(movie.video.lastPathComponent)]
+        case .new: return [.text(movie.newFileName)]
+        case .confidence: return [.number(movie.selected == nil ? nil : movie.confidence)]
+        case .notes: return [.text(movie.problems.joined(separator: "; "))]
+        }
+    }
+
+    public func key(_ entry: LibraryEntry) -> [SortValue] {
+        switch self {
+        case .status: return [.number(Self.rank(entry.status))]
+        case .current: return [.text(entry.url.lastPathComponent)]
+        case .new: return [.text(entry.newName)]
+        case .confidence: return [.number(entry.kind != .season && entry.confidence > 0 ? entry.confidence : nil)]
+        case .notes: return [.text(entry.problems.joined(separator: "; "))]
+        }
+    }
 }
