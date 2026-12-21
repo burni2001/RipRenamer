@@ -20,7 +20,10 @@ struct SeriesGroup: Equatable {
     var query: String
     var season: Int
     var year: Int?
+    /// Language of the episode titles: the one chosen for the series, else `audioLanguage`.
     var language: String
+    /// Title language that fits the audio of the group's first file.
+    var audioLanguage: String = ""
     var candidates: [SeriesCandidate] = []
     var selectedID: Int?
     /// 1 when the user picked or confirmed the series earlier.
@@ -605,7 +608,8 @@ final class ScanModel {
             let query = Edition.strip(first.label.title)
             var group = SeriesGroup(key: key, query: query, season: first.label.season ?? 1,
                                     year: first.label.year,
-                                    language: SeriesMatcher.language(for: first.quality))
+                                    language: SeriesMatcher.language(for: first.quality),
+                                    audioLanguage: SeriesMatcher.language(for: first.quality))
             do {
                 let searchStart = ContinuousClock.now
                 group.candidates = try await cachedSeriesMatch(query: query, year: group.year, database: database)
@@ -701,6 +705,8 @@ final class ScanModel {
 
     private func loadEpisodes(groupKey: String, settings: AppSettings, database: SeriesDatabase) async {
         guard var group = seriesGroups[groupKey], let series = group.selected else { return }
+        // A title language chosen for the series wins over the audio of the files.
+        group.language = settings.titleLanguage(forSeries: series.id) ?? group.audioLanguage
         let detail = "\(group.query) S\(group.season)"
         do {
             let episodesStart = ContinuousClock.now
@@ -1215,6 +1221,38 @@ final class ScanModel {
 
     func hasProposal(_ item: ScanItem) -> Bool {
         episodeProposals[item.url] != nil || proposals[item.url] != nil
+    }
+
+    // MARK: - Episode title language
+
+    /// The one series all chosen files were matched to.
+    func seriesID(of urls: Set<URL>) -> Int? {
+        let ids = Set(episodeItems.filter { urls.contains($0.url) }
+            .compactMap { seriesGroups[ScanModel.groupKey(for: $0)]?.selectedID })
+        return ids.count == 1 ? ids.first : nil
+    }
+
+    /// The user chose the language of a series' episode titles (nil: by the audio). Remembered per series;
+    /// the titles of matched files change, their episodes stay.
+    func setTitleLanguage(_ code: String?, forSeries id: Int, settings: AppSettings) async {
+        settings.setTitleLanguage(code, forSeries: id)
+        let database = TVDBClient(apiKey: settings.tvdbKey)
+        var lists: [String: [EpisodeInfo]] = [:]
+        for key in seriesGroups.keys.sorted() {
+            guard let group = seriesGroups[key], group.selectedID == id else { continue }
+            let language = code ?? group.audioLanguage
+            guard language != group.language else { continue }
+            if lists[language] == nil {
+                lists[language] = try? await database.episodes(seriesID: id, order: .aired, language: language)
+            }
+            guard let list = lists[language], var current = seriesGroups[key], current.selectedID == id else { continue }
+            current.episodes = SeriesMatcher.retitled(current.episodes, with: list)
+            current.aired = SeriesMatcher.retitled(current.aired, with: list)
+            current.altEpisodes = SeriesMatcher.retitled(current.altEpisodes, with: list)
+            current.unsettledAlt = SeriesMatcher.retitled(current.unsettledAlt, with: list)
+            current.language = language
+            seriesGroups[key] = current
+        }
     }
 
     // MARK: - Names

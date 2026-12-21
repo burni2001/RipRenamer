@@ -213,6 +213,18 @@ struct LibraryView: View {
             Button("Choose Series…") { model.pendingSeriesChoices.append(show.folder) }
                 .disabled(show.candidates.count < 2)
             Button("Enter TheTVDB ID…") { askForTVDBID(for: show.folder) }
+            Menu("Episode Title Language") {
+                Toggle("Automatic (from Audio)", isOn: Binding(
+                    get: { show.titleLanguage == nil },
+                    set: { _ in Task { await model.setTitleLanguage(nil, for: show.folder, settings: settings) } }))
+                Divider()
+                ForEach(SeriesMatcher.titleLanguages, id: \.code) { language in
+                    Toggle(language.name, isOn: Binding(
+                        get: { show.titleLanguage == language.code },
+                        set: { _ in Task { await model.setTitleLanguage(language.code, for: show.folder, settings: settings) } }))
+                }
+            }
+            .disabled(show.selectedID == nil)
             Divider()
         }
         let chosenSources = model.sources(of: ids, settings: settings)

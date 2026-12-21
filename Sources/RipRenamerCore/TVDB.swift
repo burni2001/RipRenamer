@@ -392,6 +392,13 @@ public actor TVDBClient: SeriesDatabase {
     }
 }
 
+/// A language the user can choose for a series' episode titles.
+public struct TitleLanguage: Sendable, Hashable {
+    /// TheTVDB language code, e.g. "eng".
+    public var code: String
+    public var name: String
+}
+
 public enum SeriesMatcher {
     /// "Doctor Who (2005)" → ("Doctor Who", 2005). Names without a trailing year are returned as they are.
     public static func splitYear(_ name: String) -> (String, Int?) {
@@ -403,6 +410,25 @@ public enum SeriesMatcher {
     /// TheTVDB language for episode titles: German when the rip has German audio.
     public static func language(for quality: Quality?) -> String {
         (quality?.language ?? "").hasPrefix("German") ? "deu" : "eng"
+    }
+
+    /// Languages the user can pick for a series' episode titles (TheTVDB code → menu name).
+    public static let titleLanguages = [TitleLanguage(code: "eng", name: "English"), TitleLanguage(code: "deu", name: "German")]
+
+    /// The title language for a file: the one chosen for its series, else the one of its audio.
+    public static func language(for quality: Quality?, chosen: String?) -> String {
+        chosen ?? language(for: quality)
+    }
+
+    /// The same episodes with their titles from another language list (matched by TheTVDB ID).
+    /// Episodes the other list has no title for keep theirs.
+    public static func retitled(_ episodes: [EpisodeInfo], with other: [EpisodeInfo]) -> [EpisodeInfo] {
+        let names = Dictionary(other.compactMap { e in e.name.map { (e.id, $0) } }, uniquingKeysWith: { first, _ in first })
+        return episodes.map { episode in
+            var episode = episode
+            if let name = names[episode.id] { episode.name = name }
+            return episode
+        }
     }
 
     public static func match(query: String, year: Int?, database: SeriesDatabase) async throws -> [SeriesCandidate] {

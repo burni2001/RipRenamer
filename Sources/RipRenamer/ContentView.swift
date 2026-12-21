@@ -210,6 +210,21 @@ struct ContentView: View {
             Divider()
             Button("Automatic Type") { model.setKind(nil, for: urls) }
             Divider()
+            let seriesID = model.seriesID(of: urls)
+            let chosenLanguage = seriesID.flatMap { settings.titleLanguage(forSeries: $0) }
+            Menu("Episode Title Language") {
+                Toggle("Automatic (from Audio)", isOn: Binding(
+                    get: { seriesID != nil && chosenLanguage == nil },
+                    set: { _ in if let seriesID { Task { await model.setTitleLanguage(nil, forSeries: seriesID, settings: settings) } } }))
+                Divider()
+                ForEach(SeriesMatcher.titleLanguages, id: \.code) { language in
+                    Toggle(language.name, isOn: Binding(
+                        get: { chosenLanguage == language.code },
+                        set: { _ in if let seriesID { Task { await model.setTitleLanguage(language.code, forSeries: seriesID, settings: settings) } } }))
+                }
+            }
+            .disabled(seriesID == nil)
+            Divider()
             Button("Check All") { model.setAllIncluded(true) }
                 .disabled(!model.hasCheckableItems)
             Button("Uncheck All") { model.setAllIncluded(false) }

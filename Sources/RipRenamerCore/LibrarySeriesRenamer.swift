@@ -113,6 +113,8 @@ public struct LibrarySeries: Identifiable, Sendable, Equatable {
     /// Episode titles per TheTVDB language ("deu", "eng") by episode ID. Each file gets its title in the
     /// language of its own audio, as when it was ripped, even when the series mixes German and English files.
     public var titles: [String: [Int: String]] = [:]
+    /// Title language the user chose for this series ("eng", "deu"): then every file gets its title in it.
+    public var titleLanguage: String?
     public var skipped = false
 
     public init(folder: URL, renameFolder: Bool, name: String, year: Int?, tvdbID: Int?) {
@@ -486,8 +488,9 @@ public enum LibrarySeriesRenamer {
             var builder = builder
             if !entry.effectiveRemux(builder) { builder.remuxToken = "" }
             LibraryRenamer.applyTag(entry.tagOverride, group: entry.parsed.group, to: &builder)
-            // The title in the language of this file's audio, the same choice the rip flow makes.
-            let title = series.titles[SeriesMatcher.language(for: Quality(info))]?[episode.id]
+            // The title in the language chosen for the series, else in the one of this file's audio,
+            // the same choice the rip flow makes.
+            let title = series.titles[SeriesMatcher.language(for: Quality(info), chosen: series.titleLanguage)]?[episode.id]
             let name = builder.episodeName(series: candidate, episode: episode, second: second, title: title, quality: quality)
             let ext = entry.url.pathExtension
             entry.newName = name + (ext.isEmpty ? "" : "." + ext)

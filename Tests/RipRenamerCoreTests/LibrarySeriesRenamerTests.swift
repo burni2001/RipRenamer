@@ -257,6 +257,40 @@ import Testing
                 "\(planned.filter { $0.status != .unchanged }.map { ($0.url.lastPathComponent, $0.newName ?? "-") })")
     }
 
+    /// A title language chosen for the series (Doctor Who in English) wins over the German audio of the file.
+    @Test func chosenTitleLanguageWinsOverAudio() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let show = SeriesCandidate(id: 78804, name: "Doctor Who", year: 2005)
+        let airedEN = [EpisodeInfo(id: 1, season: 1, number: 1, name: "Rose"),
+                       EpisodeInfo(id: 2, season: 1, number: 2, name: "The End of the World")]
+        let titlesDE = [1: "Rose", 2: "Das Ende der Welt"]
+        let ripDE = builder.episodeName(series: show, episode: EpisodeInfo(id: 2, season: 1, number: 2, name: "Das Ende der Welt"),
+                                        quality: Quality(Self.info))
+        let wanted = builder.episodeName(series: show, episode: airedEN[1], quality: Quality(Self.info))
+        makeFile("Doctor Who (2005) [tvdbid-78804]/Season 1/\(ripDE).mkv")
+        let found = LibrarySeriesRenamer.discover(root: root)
+        var (series, entries) = recognized(found, seasons: [1: airedEN])
+        series[0].titles = ["eng": Dictionary(uniqueKeysWithValues: airedEN.map { ($0.id, $0.name!) }), "deu": titlesDE]
+        let automatic = LibrarySeriesRenamer.plan(series: series, entries: entries, builder: builder)
+        #expect(automatic.filter { $0.kind == .episode }.allSatisfy { $0.status == .unchanged })
+        series[0].titleLanguage = "eng"
+        entries = LibrarySeriesRenamer.plan(series: series, entries: entries, builder: builder)
+        let episode = try #require(entries.first { $0.kind == .episode })
+        #expect(episode.newName == wanted + ".mkv")
+        #expect(wanted.contains("The.End.of.the.World") && wanted.contains("German"))
+    }
+
+    @Test func retitledKeepsEpisodesAndSwapsNames() {
+        let german = [EpisodeInfo(id: 1, season: 1, number: 1, name: "Rose"),
+                      EpisodeInfo(id: 2, season: 1, number: 2, name: "Das Ende der Welt", runtime: 45)]
+        let english = [EpisodeInfo(id: 2, season: 1, number: 2, name: "The End of the World")]
+        let result = SeriesMatcher.retitled(german, with: english)
+        #expect(result.map(\.name) == ["Rose", "The End of the World"])
+        #expect(result[1].runtime == 45 && result.map(\.id) == [1, 2])
+        #expect(SeriesMatcher.language(for: nil, chosen: "deu") == "deu")
+        #expect(SeriesMatcher.language(for: nil, chosen: nil) == "eng")
+    }
+
     /// Regression: a rip sorted into "Doctor Who (2005)/Staffel 1" renames the folders on the way in;
     /// Rename Library then finds nothing to change.
     @Test func ripIntoOldFoldersLeavesNothingForRenameLibrary() throws {

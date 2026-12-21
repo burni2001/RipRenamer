@@ -254,15 +254,20 @@ final class LibraryModel {
                 current.orderNotes = show.orderNotes
                 current.unsureSeasons = show.unsureSeasons
                 current.titles = show.titles
+                current.titleLanguage = show.titleLanguage
                 current.notes += show.notes.filter { !current.notes.contains($0) }
                 setSeries(current)
             }
         }
         let files = entries.filter { $0.kind == .episode && LibraryRenamer.key($0.seriesFolder) == LibraryRenamer.key(folder) }
         let quality = files.compactMap(\.info).first.map(Quality.init)
-        let language = SeriesMatcher.language(for: quality)
-        // Titles in every language the files need: each file is named in its own audio's language.
+        // A title language chosen for the series wins over the audio of the files.
+        let chosen = settings.titleLanguage(forSeries: candidate.id)
+        let language = SeriesMatcher.language(for: quality, chosen: chosen)
+        // Titles in every language the files need: each file is named in its own audio's language
+        // (or the chosen one). The others still help to recognize the order from the old file names.
         let languages = Set(files.compactMap(\.info).map { SeriesMatcher.language(for: Quality($0)) }).union([language])
+        show.titleLanguage = chosen
         show.titles = [:]
         show.episodes = [:]
         show.orderNotes = [:]
@@ -329,6 +334,25 @@ final class LibraryModel {
         isWorking = true
         await loadEpisodes(for: folder, settings: settings, database: TVDBClient(apiKey: settings.tvdbKey))
         isWorking = wasWorking
+        replan(settings: settings)
+    }
+
+    /// The user chose the language of a series' episode titles (nil: by the audio of each file). Remembered per series.
+    func setTitleLanguage(_ code: String?, for folder: URL, settings: AppSettings) async {
+        guard var show = series.first(where: { $0.id == folder }), let id = show.selectedID else { return }
+        settings.setTitleLanguage(code, forSeries: id)
+        show.titleLanguage = code
+        setSeries(show)
+        if let code, show.titles[code] == nil {
+            let wasWorking = isWorking
+            isWorking = true
+            if let list = try? await TVDBClient(apiKey: settings.tvdbKey).episodes(seriesID: id, order: .aired, language: code),
+               var current = series.first(where: { $0.id == folder }), current.selectedID == id {
+                current.titles[code] = Dictionary(list.compactMap { e in e.name.map { (e.id, $0) } }, uniquingKeysWith: { a, _ in a })
+                setSeries(current)
+            }
+            isWorking = wasWorking
+        }
         replan(settings: settings)
     }
 

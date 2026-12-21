@@ -29,6 +29,13 @@ final class AppSettings {
         seriesChoices[SeriesKey.make(name)] = id
     }
 
+    /// Episode title language chosen per series (TheTVDB ID as text → "eng" or "deu"). Missing: by audio.
+    var seriesTitleLanguages: [String: String] { didSet { defaults.set(seriesTitleLanguages, forKey: Keys.seriesTitleLanguages) } }
+
+    func titleLanguage(forSeries id: Int) -> String? { seriesTitleLanguages[String(id)] }
+
+    func setTitleLanguage(_ code: String?, forSeries id: Int) { seriesTitleLanguages[String(id)] = code }
+
     /// If set, the library test draws its seasons only from this series (e.g. "Futurama").
     var benchmarkSeries: String { didSet { defaults.set(benchmarkSeries, forKey: Keys.benchmarkSeries) } }
     /// Episode order found per series (TheTVDB ID as text → "default" or "dvd").
@@ -75,6 +82,7 @@ final class AppSettings {
         numberByTMDB = defaults.object(forKey: Keys.numberByTMDB) as? Bool ?? false
         episodeOrder = EpisodeOrder(rawValue: defaults.string(forKey: Keys.order) ?? "") ?? .auto
         seriesChoices = defaults.dictionary(forKey: Keys.seriesChoices) as? [String: Int] ?? [:]
+        seriesTitleLanguages = defaults.dictionary(forKey: Keys.seriesTitleLanguages) as? [String: String] ?? [:]
         benchmarkSeries = defaults.string(forKey: Keys.benchmarkSeries) ?? ""
         seriesOrders = defaults.dictionary(forKey: Keys.seriesOrders) as? [String: String] ?? [:]
         moveToLibrary = defaults.object(forKey: Keys.moveToLibrary) as? Bool ?? true
@@ -113,6 +121,7 @@ final class AppSettings {
         static let compareStills = "compareStills"
         static let seriesChoices = "seriesChoices"
         static let seriesOrders = "seriesOrders"
+        static let seriesTitleLanguages = "seriesTitleLanguages"
         static let benchmarkSeries = "benchmarkSeries"
         static let moveToLibrary = "moveToLibrary"
         static let newSeriesRoot = "newSeriesRoot"
