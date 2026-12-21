@@ -11,6 +11,7 @@ struct ContentView: View {
     @Environment(\.openWindow) private var openWindow
     /// Column order, visibility and widths as JSON, readable with `defaults read`.
     @AppStorage("tableColumnLayout") private var columnLayoutJSON = ""
+    @AppStorage("checkColumnPlaced") private var checkColumnPlaced = false
     @AppStorage("tableSort") private var sortJSON = ""
     @State private var sortOrder = [ColumnComparator(column: .file)]
     @State private var columnCustomization = TableColumnCustomization<ScanItem>()
@@ -111,7 +112,7 @@ struct ContentView: View {
             }
             .width(24)
             .customizationID("check")
-            .disabledCustomizationBehavior(.all)
+            .disabledCustomizationBehavior(.visibility)
             Group {
             TableColumn("Type", sortUsing: ColumnComparator(column: .type)) { (item: ScanItem) in TypeBadge(model: model, item: item) }
                 .width(min: 70, ideal: 82)
@@ -201,6 +202,12 @@ struct ContentView: View {
             if let data = columnLayoutJSON.data(using: .utf8),
                let saved = try? JSONDecoder().decode(TableColumnCustomization<ScanItem>.self, from: data) {
                 columnCustomization = saved
+                // A layout saved before the checkbox column existed puts it last: once, back to the default order
+                // (checkbox column first). Widths and hidden columns stay.
+                if !checkColumnPlaced {
+                    columnCustomization.resetOrder()
+                    checkColumnPlaced = true
+                }
             }
         }
         .onChange(of: sortOrder) {
