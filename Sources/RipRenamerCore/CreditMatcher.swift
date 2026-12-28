@@ -75,6 +75,21 @@ public enum CreditMatcher {
         }.keys)
     }
 
+    /// Writers or directors that prove nothing in this file: a producer who also wrote one episode is named in the
+    /// credits of others. The sign: the name is credited to one episode only, another file reads it together with a
+    /// second writer or director of that episode, and this file reads no such second name. Returns normalized names.
+    public static func uncorroborated(text: [String], others: [[String]], credits: [Int: Credits]) -> Set<String> {
+        let crew = credits.mapValues { Set(($0.writers + $0.directors).map(normalize)) }
+        func read(_ lines: [String]) -> Set<String> { Set(foundNames(text: lines, credits: credits).map(normalize)) }
+        let mine = read(text)
+        let theirs = others.map(read)
+        return mine.filter { name in
+            let episodes = crew.values.filter { $0.contains(name) }
+            guard episodes.count == 1, let partners = episodes.first?.subtracting([name]) else { return false }
+            return mine.isDisjoint(with: partners) && theirs.contains { $0.contains(name) && !$0.isDisjoint(with: partners) }
+        }
+    }
+
     /// Turns scores into evidence for the assigner. Nil when the text found nothing useful.
     public static func evidence(_ scores: [Int: Double]) -> ImageEvidence.FileEvidence? {
         let sorted = scores.values.sorted(by: >)
