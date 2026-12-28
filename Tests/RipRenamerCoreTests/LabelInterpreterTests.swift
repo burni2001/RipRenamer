@@ -33,6 +33,20 @@ import Testing
         #expect(LabelRemainder.analyze("Temporada 2").season == 2)
     }
 
+    /// 0.3.46 report, "FARSCAPE_ST2_DISC_2": the season word and its number are written together.
+    @Test func gluedSeasonAndDiscWords() async throws {
+        #expect(LabelRemainder.analyze("ST2") == .init(season: 2, disc: nil, words: []))
+        #expect(LabelRemainder.analyze("STAFFEL3 DVD4") == .init(season: 3, disc: 4, words: []))
+
+        let label = DiscLabelParser.parse("FARSCAPE_ST2_DISC_2_t00.mkv")
+        #expect(label.disc == 2 && label.titleIndex == 0)
+        var cache: [String: [SeriesCandidate]] = [:]
+        let found = try await SeriesNameSearch.resolve(title: label.title, year: nil, database: database(["Farscape": "Farscape"]),
+                                                       cache: &cache)
+        #expect(found?.series == "Farscape")
+        #expect(LabelRemainder.analyze(found?.remainder ?? "").season == 2)
+    }
+
     @Test func noNumbersMeansOnlyHints() {
         let result = LabelRemainder.analyze("- Aus der Zeit gefallen")
         #expect(result.season == nil && result.disc == nil && result.words == ["Aus", "der", "Zeit", "gefallen"])

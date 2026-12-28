@@ -25,6 +25,22 @@ private func title(_ id: String, minutes: Double, label: DiscLabel, layout: Stri
         #expect(result["t05"]?.kind == .extra)
     }
 
+    /// "FARSCAPE_ST2_DISC_5": four 46-minute episodes and a 3:04:00 title; two episodes look like copies.
+    @Test func playAllCountsLookAlikeEpisodes() {
+        let label = DiscLabel(title: "Farscape St2", disc: 5)
+        var titles = (0..<4).map {
+            DiscTitle(id: "t0\($0)", duration: 46 * 60, label: label, trackLayout: "a",
+                      fileSize: $0 < 2 ? 9_280_000_000 : 9_300_000_000 + Int64($0) * 20_000_000)
+        }
+        titles.append(DiscTitle(id: "t04", duration: 184 * 60, label: label, trackLayout: "a"))
+        let result = Classifier.classify(disc: titles)
+        #expect(result["t04"]?.kind == .playAll)
+        for id in ["t00", "t01", "t02", "t03"] {
+            #expect(result[id]?.kind == .episode, "\(id)")
+            #expect(result[id]?.possibleDuplicateOf == nil, "\(id)")
+        }
+    }
+
     @Test func singleLongTitleOnSeriesDiscNeedsReview() {
         // The real Doctor Who rip: one 75-minute title on a "Series 4" disc.
         let result = Classifier.classify(disc: [

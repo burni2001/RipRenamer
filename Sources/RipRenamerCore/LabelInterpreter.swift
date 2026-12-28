@@ -99,8 +99,16 @@ public enum LabelRemainder {
         "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
         "ninth": 9, "tenth": 10, "eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14, "fifteenth": 15]
 
+    /// "ST2" -> ["ST", "2"]. Only two or more letters followed by one or two digits; everything else stays whole.
+    static func splitGlued(_ token: String) -> [String] {
+        guard let match = DiscLabelParser.firstMatch(#"^(\p{L}{2,})(\d{1,2})$"#, in: token) else { return [token] }
+        return match.groups
+    }
+
     public static func analyze(_ text: String) -> Result {
-        let tokens = text.split(whereSeparator: { $0.isWhitespace || "-–—:;,()[]".contains($0) }).map(String.init)
+        // A word and its number written together ("ST2", "DVD3") are read like "ST 2" and "DVD 3".
+        let tokens = text.split(whereSeparator: { $0.isWhitespace || "-–—:;,()[]".contains($0) })
+            .flatMap { splitGlued(String($0)) }
         func number(_ token: String) -> Int? {
             let lower = token.lowercased()
             if let value = ordinals[lower] { return value }

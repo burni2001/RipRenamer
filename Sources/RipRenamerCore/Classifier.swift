@@ -98,11 +98,19 @@ public enum Classifier {
             }
         }
 
+        // A title as long as all the episode-length ones together plays them all. It then proves that look-alikes
+        // among them are different episodes: without them the sum would not fit.
+        let allEpisodeSized = titles.filter { isEpisodeSized(minutes[$0.id]!) }
+        if titles.contains(where: { minutes[$0.id]! >= movieMinMinutes && isSum($0, of: allEpisodeSized) }) {
+            for title in allEpisodeSized {
+                duplicates.remove(title.id)
+                duplicateOf[title.id] = nil
+            }
+        }
+
         let unique = titles.filter { !duplicates.contains($0.id) }
         let episodeSized = unique.filter { isEpisodeSized(minutes[$0.id]!) }
         let longTitles = unique.filter { minutes[$0.id]! >= movieMinMinutes }
-
-        let episodeTotal = episodeSized.reduce(0) { $0 + $1.duration }
 
         for title in titles {
             let length = minutes[title.id]!
@@ -134,8 +142,7 @@ public enum Classifier {
             }
 
             // Long title: a movie, a play-all of the episodes, a special or a double episode.
-            if episodeSized.count >= 2, episodeTotal > 0,
-               abs(title.duration - episodeTotal) / episodeTotal <= 0.03 {
+            if isSum(title, of: episodeSized) {
                 result[title.id] = Classification(
                     kind: .playAll, confidence: 0.9,
                     reasons: ["\(lengthText) equals the sum of the \(episodeSized.count) episode titles"])
@@ -165,6 +172,12 @@ public enum Classifier {
             result[id] = classification
         }
         return result
+    }
+
+    /// Whether `title` is as long as the two or more `parts` together (within 3 %).
+    static func isSum(_ title: DiscTitle, of parts: [DiscTitle]) -> Bool {
+        let total = parts.reduce(0) { $0 + $1.duration }
+        return parts.count >= 2 && total > 0 && abs(title.duration - total) / total <= 0.03
     }
 
     static func isEpisodeSized(_ minutes: Double) -> Bool {
