@@ -19,6 +19,8 @@ struct SeriesGroup: Equatable {
     var key: String
     var query: String
     var season: Int
+    /// The disc name gave no season; it was picked by the length of the files.
+    var seasonFromLength = false
     var year: Int?
     /// Language of the episode titles: the one chosen for the series, else `audioLanguage`.
     var language: String
@@ -707,17 +709,27 @@ final class ScanModel {
         guard var group = seriesGroups[groupKey], let series = group.selected else { return }
         // A title language chosen for the series wins over the audio of the files.
         group.language = settings.titleLanguage(forSeries: series.id) ?? group.audioLanguage
-        let detail = "\(group.query) S\(group.season)"
+        var detail = group.query
         do {
             let episodesStart = ContinuousClock.now
+            // The aired list always: TMDB's data is keyed by it.
+            group.aired = try await database.episodes(seriesID: series.id, order: .aired, language: group.language)
+            // A disc name without a season: season 1, unless only another season has episodes this long.
+            let members = episodeItems.filter { ScanModel.groupKey(for: $0) == groupKey }
+            group.seasonFromLength = false
+            if members.allSatisfy({ $0.label.season == nil }) {
+                let inferred = members.contains(where: isDoubleCandidate) ? nil : EpisodeAssigner.inferredSeason(
+                    episodes: group.aired, durations: members.map { $0.info?.duration ?? 0 })
+                group.season = inferred ?? 1
+                group.seasonFromLength = inferred != nil
+            }
+            detail = "\(group.query) S\(group.season)"
             // Remembered per season: some shows (Futurama) number each season by a different scheme.
             let orderKey = ScanModel.orderKey(seriesID: series.id, season: group.season)
             let remembered = settings.seriesOrders[orderKey].flatMap(EpisodeOrder.init(rawValue:))
             let wanted = settings.episodeOrder
             let order: EpisodeOrder = wanted == .auto ? (remembered ?? .aired) : wanted
             group.order = order
-            // The aired list always: TMDB's data is keyed by it.
-            group.aired = try await database.episodes(seriesID: series.id, order: .aired, language: group.language)
             group.episodes = group.aired
             // A media server with TMDB as episode source numbers episodes as TMDB does: name the files the same way.
             var numberedByTMDB = false
@@ -1130,6 +1142,11 @@ final class ScanModel {
                     notes.append("The length of the file (\(Int(minutes.rounded())) min) fits no episode of season \(group.season): "
                                  + "it may be a special or an extra")
                 }
+            }
+            if group.seasonFromLength {
+                confidence = min(confidence, 0.6)
+                notes.append("The disc name gives no season: season \(group.season) is chosen because only its episodes "
+                             + "are as long as the file, check it")
             }
             if let title = labelHintTitles[item.url] ?? nil {
                 notes.append("The disc name names the title \"\(title)\"")

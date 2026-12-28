@@ -999,6 +999,34 @@ public enum EpisodeAssigner {
         return seasonEpisodes + specials
     }
 
+    /// The season of files whose disc name gives none, when their length rules out season 1: the only other
+    /// season that has an episode of fitting length for every file (a feature-length miniseries that closes a
+    /// series of 50-minute episodes). Nil keeps season 1: a file fits it, could be two of its episodes in one,
+    /// or several seasons (or none) fit.
+    public static func inferredSeason(episodes: [EpisodeInfo], durations: [TimeInterval]) -> Int? {
+        let lengths = durations.map { $0 / 60 }
+        guard !lengths.isEmpty, lengths.allSatisfy({ $0 > 0 }) else { return nil }
+        func fits(_ minutes: Double, _ episode: EpisodeInfo) -> Bool {
+            guard let runtime = episode.runtime(near: minutes) else { return false }
+            return abs(Double(runtime) - minutes) <= lengthMisfit(Double(runtime))
+        }
+        let first = episodes.filter { $0.season == 1 }.sorted { $0.number < $1.number }
+        let firstCandidates = candidates(season: 1, episodes: episodes, durations: durations)
+        guard first.contains(where: { $0.runtime != nil }),
+              !lengths.contains(where: { minutes in firstCandidates.contains { fits(minutes, $0) } }) else { return nil }
+        // Two consecutive episodes joined into one title add up closely.
+        let pairs = zip(first, first.dropFirst()).compactMap { pair -> Double? in
+            guard let one = pair.0.runtime, let two = pair.1.runtime else { return nil }
+            return Double(one + two)
+        }
+        guard !lengths.contains(where: { minutes in pairs.contains { abs($0 - minutes) <= $0 * 0.05 } }) else { return nil }
+        let fitting = Dictionary(grouping: episodes.filter { $0.season > 1 }, by: \.season).filter { _, season in
+            season.filter { episode in lengths.contains { fits($0, episode) } }.count >= lengths.count
+                && lengths.allSatisfy { minutes in season.contains { fits(minutes, $0) } }
+        }
+        return fitting.count == 1 ? fitting.keys.first : nil
+    }
+
     /// Minutes a file may differ from a listed runtime before the length counts as not fitting.
     static func lengthMisfit(_ listed: Double) -> Double { max(5, listed * 0.15) }
 
