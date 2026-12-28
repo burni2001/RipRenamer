@@ -935,6 +935,10 @@ final class ScanModel {
         // Opening credits of every file first, then the end credits (cast) where the opening didn't settle it.
         // Names that turn up in many files (producers, regular cast) are left out: they don't tell episodes apart.
         var texts: [URL: [String]] = [:]
+        func ignored(for url: URL, regulars: Set<String>) -> Set<String> {
+            regulars.union(CreditMatcher.uncorroborated(
+                text: texts[url] ?? [], others: texts.filter { $0.key != url }.map(\.value), credits: credits))
+        }
         for (pass, isEnd) in [("opening", false), ("end credits", true)] {
             for member in settledMembers {
                 let file = ScanModel.creditTextFile(for: member.url, pass: pass)
@@ -945,7 +949,8 @@ final class ScanModel {
             let regulars = CreditMatcher.regulars(texts: Array(texts.values), credits: credits)
             for (index, item) in subjects.enumerated() {
                 let lines = texts[item.url] ?? []
-                if isEnd, let evidence = CreditMatcher.evidence(CreditMatcher.scores(text: lines, credits: credits, ignoring: regulars)),
+                if isEnd, let evidence = CreditMatcher.evidence(CreditMatcher.scores(
+                    text: lines, credits: credits, ignoring: ignored(for: item.url, regulars: regulars))),
                    evidence.strength >= 0.6, evidence.tied.isEmpty { continue }
                 let name = item.url.lastPathComponent
                 // Text read from a file before (same path, size and date) is not read again.
@@ -978,7 +983,7 @@ final class ScanModel {
         let regulars = CreditMatcher.regulars(texts: Array(texts.values), credits: credits)
         for item in subjects {
             let lines = texts[item.url] ?? []
-            let scores = CreditMatcher.scores(text: lines, credits: credits, ignoring: regulars)
+            let scores = CreditMatcher.scores(text: lines, credits: credits, ignoring: ignored(for: item.url, regulars: regulars))
             let evidence = ImageEvidence.FileEvidence.combine(CreditMatcher.evidence(scores),
                                                                 TitleMatcher.evidence(text: lines, titles: titles))
             seriesGroups[groupKey]?.credits[item.url.path] = evidence

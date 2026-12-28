@@ -276,6 +276,41 @@ public enum EpisodeAssigner {
                 found.notes.append(note)
                 result[mine.id] = found
             }
+            if group[0].disc == 1 {
+                result = firstDiscRun(result, files: group, season: season, episodes: episodes, images: images,
+                                      userEpisodes: userEpisodes, pinned: pinned)
+            }
+        }
+        return result
+    }
+
+    /// The first disc of a season holds its first episodes: with N episode titles, E01 to E0N. A file placed behind
+    /// that run takes a free episode inside it, unless credits or frames clearly give it the one it has.
+    static func firstDiscRun(_ result: [String: EpisodeAssignment], files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
+                             images: [String: ImageEvidence.FileEvidence], userEpisodes: Set<String>,
+                             pinned: [String: Int]) -> [String: EpisodeAssignment] {
+        var result = result
+        let held = files.sorted { order($0) < order($1) }.filter { file in
+            guard let found = result[file.id], !found.likelyExtra, found.alternateOf == nil, found.splitOf == nil else { return false }
+            return found.episode?.season == season
+        }
+        // A double episode on the disc makes the run longer than the number of titles.
+        guard held.count >= 4, !files.contains(where: { result[$0.id]?.secondEpisode != nil }) else { return result }
+        var taken = Set(held.compactMap { result[$0.id]?.episode?.number })
+        for file in held where !userEpisodes.contains(file.id) && pinned[file.id] == nil {
+            guard var found = result[file.id], let episode = found.episode, episode.number > held.count else { continue }
+            if let evidence = images[file.id], evidence.strength >= 0.5, (evidence.similarity[episode.id] ?? 0) >= 0.99 { continue }
+            let free = episodes.filter {
+                $0.season == season && $0.number <= held.count && !taken.contains($0.number)
+                    && !lengthFarOff(minutes: file.duration / 60, episode: $0)
+            }
+            let value = { (candidate: EpisodeInfo) in images[file.id]?.similarity[candidate.id] ?? 0 }
+            guard let pick = free.sorted(by: { $0.number < $1.number }).max(by: { value($0) < value($1) }) else { continue }
+            found.notes.append("\(episode.code) is not on the first disc with \(held.count) episodes; \(pick.code) is still free there. Check it.")
+            found.episode = pick
+            found.confidence = min(found.confidence, 0.6)
+            result[file.id] = found
+            taken.insert(pick.number)
         }
         return result
     }
