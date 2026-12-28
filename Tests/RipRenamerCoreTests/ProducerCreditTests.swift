@@ -42,9 +42,21 @@ import Testing
             images[id] = CreditMatcher.evidence(CreditMatcher.scores(text: text, credits: credits, ignoring: ignored))
         }
         #expect(images["t02"] == nil)
-        let files = (0...3).map { EpisodeFile(id: "t0\($0)", disc: 1, titleIndex: $0, duration: 27.5 * 60) }
+        let files = (0...3).map { (n: Int) in EpisodeFile(id: "t0\(n)", disc: 1, titleIndex: n, duration: 27.5 * 60) }
         let result = EpisodeAssigner.assign(files: files, season: 1, episodes: episodes, images: images)
         #expect(result["t01"]?.episode?.number == 4)
         #expect(result["t02"]?.episode?.number == 3)
+        // Disc 1 with four titles holds E01 to E04.
+        #expect(Set(result.values.compactMap { $0.episode?.number }) == [1, 2, 3, 4])
+    }
+
+    @Test func firstDiscStaysWithinItsFirstEpisodes() {
+        let episodes = (1...8).map { EpisodeInfo(id: $0, season: 1, number: $0, runtime: 28) }
+        // Even with the misleading E04 evidence for two files, no title of disc 1 lands on E08.
+        let images = ["t01": CreditMatcher.evidence(CreditMatcher.scores(text: fourth, credits: credits))!,
+                      "t02": CreditMatcher.evidence(CreditMatcher.scores(text: third, credits: credits))!]
+        let files = (0...3).map { (n: Int) in EpisodeFile(id: "t0\(n)", disc: 1, titleIndex: n, duration: 27.5 * 60) }
+        let result = EpisodeAssigner.assign(files: files, season: 1, episodes: episodes, images: images)
+        #expect(Set(result.values.compactMap { $0.episode?.number }) == [1, 2, 3, 4])
     }
 }
