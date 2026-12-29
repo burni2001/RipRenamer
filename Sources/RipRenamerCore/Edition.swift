@@ -25,6 +25,20 @@ public enum Edition {
         return tokens.isEmpty ? nil : tokens.joined(separator: ".")
     }
 
+    /// The edition an episode file already names behind its episode code, so renaming it again keeps it.
+    /// Words that belong to the episode's title are none.
+    public static func ofEpisode(fileName: String, title: String?) -> String? {
+        let name = (fileName as NSString).deletingPathExtension
+        guard let code = name.range(of: #"(?i)(S\d{1,2}[ ._-]*E\d{1,3}|\b\d{1,2}x\d{2,3}\b)"#, options: .regularExpression),
+              let found = detect(in: String(name[code.upperBound...])) else { return nil }
+        let own = Set(detect(in: title ?? "")?.components(separatedBy: ".") ?? [])
+        // Tokens like "Directors.Cut" hold dots themselves: compare them whole.
+        let tokens = known.map(\.token).filter { token in
+            ".\(found).".contains(".\(token).") && !token.components(separatedBy: ".").allSatisfy(own.contains)
+        }
+        return tokens.isEmpty ? nil : tokens.joined(separator: ".")
+    }
+
     /// "RAMBO_EXTENDED.mkv" -> "RAMBO EXTENDED mkv", so word boundaries work.
     static func spaced(_ text: String) -> String {
         text.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: ".", with: " ")

@@ -53,14 +53,15 @@ public struct SceneNameBuilder: Sendable {
     }
 
     /// "Doctor.Who.2005.S01E01.Rose.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-boe"
-    /// A double episode gets both numbers: "S01E01E02".
+    /// A double episode gets both numbers: "S01E01E02". An edition follows the title: "Rock.Show.Extended".
     public func episodeName(series: String, year: Int?, season: Int, episode: Int, endEpisode: Int? = nil,
-                            title: String?, quality: Quality) -> String {
+                            title: String?, edition: String? = nil, quality: Quality) -> String {
         var parts = [SceneNameBuilder.sceneTitle(series)]
         if let year { parts.append(String(year)) }
         parts.append(String(format: "S%02dE%02d", season, episode)
                      + (endEpisode.map { String(format: "E%02d", $0) } ?? ""))
         if options.episodeTitle, let title = title?.nilIfBlank { parts.append(SceneNameBuilder.sceneTitle(title)) }
+        if options.edition, let edition = edition?.nilIfBlank { parts.append(SceneNameBuilder.sceneTitle(edition)) }
         parts += qualityParts(quality)
         return SceneNameBuilder.join(parts) + suffix
     }
@@ -69,14 +70,14 @@ public struct SceneNameBuilder: Sendable {
     /// in the other. A double episode gets both numbers and one title without its "(1)".
     /// `title` overrides the episode's own title (another language).
     public func episodeName(series: SeriesCandidate, episode: EpisodeInfo, second: EpisodeInfo? = nil,
-                            title: String? = nil, quality: Quality) -> String {
+                            title: String? = nil, edition: String? = nil, quality: Quality) -> String {
         var title = title ?? episode.name
         if second != nil {
             // "Children of the Gods (1)" + "(2)": one title without the part number.
             title = title.map { $0.replacingOccurrences(of: #"\s*\(\d+\)\s*$"#, with: "", options: .regularExpression) }
         }
         return episodeName(series: series.name, year: series.year, season: episode.season, episode: episode.number,
-                           endEpisode: second?.number, title: title, quality: quality)
+                           endEpisode: second?.number, title: title, edition: edition, quality: quality)
     }
 
     public func movieFolder(name: String, tmdbID: Int) -> String {

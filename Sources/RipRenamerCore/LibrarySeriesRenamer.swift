@@ -491,7 +491,9 @@ public enum LibrarySeriesRenamer {
             // The title in the language chosen for the series, else in the one of this file's audio,
             // the same choice the rip flow makes.
             let title = series.titles[SeriesMatcher.language(for: Quality(info), chosen: series.titleLanguage)]?[episode.id]
-            let name = builder.episodeName(series: candidate, episode: episode, second: second, title: title, quality: quality)
+            let name = builder.episodeName(series: candidate, episode: episode, second: second, title: title,
+                                           edition: Edition.ofEpisode(fileName: entry.url.lastPathComponent, title: title ?? episode.name),
+                                           quality: quality)
             let ext = entry.url.pathExtension
             entry.newName = name + (ext.isEmpty ? "" : "." + ext)
             entry.operations = FilePlanner.operations(for: entry.url, name: name, in: entry.url.deletingLastPathComponent(),

@@ -109,6 +109,9 @@ struct EpisodeProposal: Equatable {
     var secondEpisodeID: Int?
     /// The file fits no episode: probably a bonus feature ripped by mistake.
     var likelyExtra = false
+    /// Goes into the name, e.g. "Extended" for the longer cut of an episode. Editable; a value typed by hand stays.
+    var edition: String = ""
+    var editionByHand = false
     /// Best candidates with their partial scores (shown in the report).
     var ranking: [String] = []
 }
@@ -1164,11 +1167,14 @@ final class ScanModel {
             }
             // A likely extra gets its one clear reason only, not the notes of an episode it is not.
             if assignment?.likelyExtra == true, group.selected != nil { notes = assignment?.notes ?? [] }
+            let previous = episodeProposals[item.url]
             episodeProposals[item.url] = EpisodeProposal(
                 // A likely extra gets no episode name: the user picks one by hand if it is a real episode.
                 groupKey: groupKey, episodeID: assignment?.likelyExtra == true ? nil : assignment?.episode?.id,
                 include: assignment?.likelyExtra != true && assignment?.episode != nil && confidence >= Classifier.askThreshold,
                 confidence: confidence, notes: notes, likelyExtra: assignment?.likelyExtra ?? false,
+                edition: previous?.editionByHand == true ? previous?.edition ?? "" : assignment?.edition ?? "",
+                editionByHand: previous?.editionByHand ?? false,
                 ranking: assignment?.ranking ?? [])
         }
     }
@@ -1296,7 +1302,8 @@ final class ScanModel {
             guard let group = seriesGroups[proposal.groupKey], let series = group.selected,
                   let episode = episode(for: item) else { return nil }
             let second = proposal.secondEpisodeID.flatMap { id in group.episodes.first { $0.id == id } }
-            return nameBuilder.episodeName(series: series, episode: episode, second: second, quality: quality)
+            return nameBuilder.episodeName(series: series, episode: episode, second: second,
+                                           edition: proposal.edition, quality: quality)
         }
         guard let proposal = proposals[item.url], let movie = proposal.selected else { return nil }
         return nameBuilder.movieName(title: movie.title, year: movie.year,

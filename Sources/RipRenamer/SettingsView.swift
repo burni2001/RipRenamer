@@ -195,7 +195,7 @@ private struct NamingSettings: View {
             }
             Section("Parts of the name") {
                 Toggle("Episode title", isOn: $settings.sceneOptions.episodeTitle)
-                Toggle("Edition (movies)", isOn: $settings.sceneOptions.edition)
+                Toggle("Edition (Extended, Directors.Cut)", isOn: $settings.sceneOptions.edition)
                 Toggle("Language (German, German.DL)", isOn: $settings.sceneOptions.language)
                 Toggle("Resolution", isOn: $settings.sceneOptions.resolution)
                 Toggle("Source (BluRay, DVD)", isOn: $settings.sceneOptions.source)
