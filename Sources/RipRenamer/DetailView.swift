@@ -179,6 +179,16 @@ private struct EpisodeMatchSection: View {
                                         evidence: group?.images[item.url.path])
                 }
             }
+            if proposal != nil {
+                TextField("Edition", text: Binding(
+                    get: { model.episodeProposals[item.url]?.edition ?? "" },
+                    set: {
+                        guard $0 != model.episodeProposals[item.url]?.edition else { return }
+                        model.episodeProposals[item.url]?.edition = $0
+                        model.episodeProposals[item.url]?.editionByHand = true
+                    }),
+                    prompt: Text("e.g. Extended"))
+            }
             Toggle("Rename on Apply", isOn: Binding(
                 get: { model.isIncluded(item) },
                 set: { model.setIncluded($0, for: item) }))

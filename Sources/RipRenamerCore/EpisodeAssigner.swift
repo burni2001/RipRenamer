@@ -42,6 +42,8 @@ public struct EpisodeAssignment: Sendable, Equatable {
     public var alternateOf: String?
     /// A double episode (a pilot shown as one long title): the episode after `episode`.
     public var secondEpisode: EpisodeInfo?
+    /// "Extended" for the longer of two cuts of one episode.
+    public var edition: String?
 
     public init(episode: EpisodeInfo?, confidence: Double, notes: [String] = [], likelyExtra: Bool = false,
                 ranking: [String] = [], splitOf: String? = nil, alternateOf: String? = nil,
@@ -167,6 +169,10 @@ public enum EpisodeAssigner {
                     notes: ["Possible duplicate of \(name) (alternate version: \(difference)). "
                             + "Check it; right-click → Duplicate if it is one."],
                     alternateOf: whole)
+            }
+            for (id, main) in cuts {
+                let longer = minutesText(files, id) > minutesText(files, main) ? id : main
+                result[longer]?.edition = "Extended"
             }
             return result
         }

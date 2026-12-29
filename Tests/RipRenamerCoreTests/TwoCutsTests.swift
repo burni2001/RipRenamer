@@ -25,11 +25,27 @@ struct TwoCutsTests {
         let result = EpisodeAssigner.assign(files: files(), season: 1, episodes: episodes, images: images())
         #expect(result["t06"]?.episode?.number == 6)
         #expect((result["t06"]?.confidence ?? 0) >= Classifier.askThreshold)
+        #expect(result["t06"]?.edition == "Extended")
+        #expect(result["t00"]?.edition == nil)
         #expect(result["t00"]?.alternateOf == "t06")
         #expect(result["t00"]?.episode?.number == 6)
         #expect(result["t00"]?.likelyExtra == false)
         #expect((result["t00"]?.confidence ?? 1) <= 0.5)
         for index in 1...5 { #expect(result["t0\(index)"]?.episode?.number == index) }
+    }
+
+    @Test func theEditionFollowsTheEpisodeTitle() {
+        let quality = Quality(resolution: "1080p", source: "BluRay", video: "AVC", audio: "DTS-HD.MA.5.1", language: nil)
+        let name = SceneNameBuilder().episodeName(series: "Parks and Recreation", year: 2009, season: 1, episode: 6,
+                                                  title: "Rock Show", edition: "Extended", quality: quality)
+        #expect(name.hasPrefix("Parks.and.Recreation.2009.S01E06.Rock.Show.Extended.1080p"))
+    }
+
+    @Test func anEpisodeKeepsItsEditionWhenRenamedAgain() {
+        #expect(Edition.ofEpisode(fileName: "Show.S01E06.Rock.Show.Extended.1080p-boe.mkv", title: "Rock Show") == "Extended")
+        #expect(Edition.ofEpisode(fileName: "Show.S01E06.Directors.Cut.mkv", title: nil) == "Directors.Cut")
+        #expect(Edition.ofEpisode(fileName: "Show.S02E01.The.Final.Cut.mkv", title: "The Final Cut") == nil)
+        #expect(Edition.ofEpisode(fileName: "Extended.Family.S01E01.Pilot.mkv", title: "Pilot") == nil)
     }
 
     @Test func weakEvidenceOrSimilarLengthsAreNoSecondCut() {
