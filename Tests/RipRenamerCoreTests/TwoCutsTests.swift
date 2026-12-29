@@ -8,7 +8,7 @@ struct TwoCutsTests {
     }
 
     private func files() -> [EpisodeFile] {
-        [21 * 60 + 49, 22 * 60, 22 * 60, 22 * 60, 22 * 60, 22 * 60, 26 * 60 + 50].enumerated().map {
+        ([21 * 60 + 49, 22 * 60, 22 * 60, 22 * 60, 22 * 60, 22 * 60, 26 * 60 + 50] as [Int]).enumerated().map {
             EpisodeFile(id: "t0\($0.offset)", disc: nil, titleIndex: $0.offset, duration: Double($0.element),
                         audioTrackCount: $0.offset == 6 ? 3 : 4)
         }
