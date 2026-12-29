@@ -148,7 +148,10 @@ public enum EpisodeAssigner {
         }
         // Two files of one disc of (nearly) the same length where one has far fewer audio tracks: the poorer one is an
         // alternate version of the same episode (original cut, audio description) and takes no episode.
-        let alternates = alternateVersions(files, images: rawImages)
+        // The same applies to a second cut of an episode (broadcast next to extended): same credits, another length.
+        let cuts = otherCuts(files, season: season, episodes: episodes, images: rawImages,
+                             userEpisodes: userEpisodes, pinned: pinned)
+        let alternates = alternateVersions(files, images: rawImages).merging(cuts) { _, cut in cut }
         if !alternates.isEmpty {
             var result = assign(files: files.filter { alternates[$0.id] == nil }, season: season, episodes: episodes,
                                 images: rawImages.filter { alternates[$0.key] == nil }, outliers: outliers.filter { alternates[$0.key] == nil },
@@ -156,9 +159,12 @@ public enum EpisodeAssigner {
             // Only a guess: the file is matched like the richer one (same episode allowed) and flagged for review.
             for (id, whole) in alternates where !userEpisodes.contains(id) {
                 let sister = result[whole]
+                let name = URL(fileURLWithPath: whole).lastPathComponent
+                let difference = cuts[id] == nil ? "same length, fewer audio tracks"
+                    : "same credits, \(minutesText(files, id)) min instead of \(minutesText(files, whole)) min"
                 result[id] = EpisodeAssignment(
                     episode: sister?.episode, confidence: min(0.5, sister?.confidence ?? 0.5),
-                    notes: ["Possible duplicate of \(URL(fileURLWithPath: whole).lastPathComponent) (alternate version: same length, fewer audio tracks). "
+                    notes: ["Possible duplicate of \(name) (alternate version: \(difference)). "
                             + "Check it; right-click → Duplicate if it is one."],
                     alternateOf: whole)
             }
@@ -451,6 +457,42 @@ public enum EpisodeAssigner {
                     && other.audioTrackCount >= max(2, file.audioTrackCount * 2)
             }.max { $0.audioTrackCount < $1.audioTrackCount }
             if let richer { result[file.id] = richer.id }
+        }
+        return result
+    }
+
+    private static func minutesText(_ files: [EpisodeFile], _ id: String) -> Int {
+        Int(((files.first { $0.id == id }?.duration ?? 0) / 60).rounded())
+    }
+
+    /// File ID → the ID of the file that holds the same episode in another cut: two titles of one disc whose credits
+    /// or frames both clearly single out one episode (strength 90 %, no other episode above half) and whose lengths
+    /// differ by 10 to 30 %, more than two episodes of a series do. The one closest to the listed runtime stays the
+    /// episode; the other one is its alternate version.
+    static func otherCuts(_ files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
+                          images: [String: ImageEvidence.FileEvidence], userEpisodes: Set<String>,
+                          pinned: [String: Int]) -> [String: String] {
+        guard season != 0 else { return [:] }
+        func singledOut(_ file: EpisodeFile) -> Int? {
+            guard file.duration > 0, let evidence = images[file.id], evidence.strength >= 0.9 else { return nil }
+            let ranked = evidence.similarity.sorted { $0.value > $1.value }
+            guard let top = ranked.first, top.value >= 0.99, ranked.dropFirst().allSatisfy({ $0.value <= 0.5 }) else { return nil }
+            return top.key
+        }
+        var result: [String: String] = [:]
+        for episode in episodes where episode.season == season {
+            guard let listed = episode.runtime ?? episode.altRuntime, listed > 0 else { continue }
+            let same = files.filter { singledOut($0) == episode.id }
+            // The main version: its length fits, and it is the closest to the listed runtime (the longer one on a tie).
+            guard let main = same.filter({ runtimeScore(file: $0, episode: episode) >= 1 }).min(by: {
+                let a = abs($0.duration / 60 - Double(listed)), b = abs($1.duration / 60 - Double(listed))
+                return a == b ? $0.duration > $1.duration : a < b
+            }) else { continue }
+            for other in same where other.id != main.id && other.disc == main.disc
+                && !userEpisodes.contains(other.id) && pinned[other.id] == nil {
+                let ratio = min(other.duration, main.duration) / max(other.duration, main.duration)
+                if ratio >= 0.7, ratio <= 0.9 { result[other.id] = main.id }
+            }
         }
         return result
     }
