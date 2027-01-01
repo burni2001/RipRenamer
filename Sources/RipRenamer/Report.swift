@@ -48,6 +48,21 @@ extension ScanModel {
         out.append("")
         if chosen.isEmpty { out.append("Nothing needs attention.") }
 
+        // One line per episode file, the sure ones too: a wrong number often comes from a file that looks fine.
+        let episodeFiles = items.filter { episodeProposals[$0.url] != nil }
+        if case .needsAttention = scope, benchmark == nil, !episodeFiles.isEmpty {
+            out.append("## All episode files")
+            for item in episodeFiles {
+                guard let proposal = episodeProposals[item.url] else { continue }
+                let second = proposal.secondEpisodeID.flatMap { id in
+                    seriesGroups[proposal.groupKey]?.episodes.first { $0.id == id }?.code }
+                let code = episode(for: item).map { $0.code + (second.map { "+" + $0 } ?? "") } ?? "none"
+                out.append("  \(item.url.lastPathComponent): \(item.info.map { Format.duration($0.duration) } ?? "?"), \(code)"
+                           + " (\(Int(proposal.confidence * 100)) %)" + (proposal.edition.isEmpty ? "" : ", \(proposal.edition)"))
+            }
+            out.append("")
+        }
+
         var groupKeys: [String] = []
         for item in chosen {
             out.append(contentsOf: lines(for: item))
