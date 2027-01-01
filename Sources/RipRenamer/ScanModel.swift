@@ -1172,7 +1172,9 @@ final class ScanModel {
                 // A likely extra gets no episode name: the user picks one by hand if it is a real episode.
                 groupKey: groupKey, episodeID: assignment?.likelyExtra == true ? nil : assignment?.episode?.id,
                 include: assignment?.likelyExtra != true && assignment?.episode != nil && confidence >= Classifier.askThreshold,
-                confidence: confidence, notes: notes, likelyExtra: assignment?.likelyExtra ?? false,
+                confidence: confidence, notes: notes,
+                secondEpisodeID: assignment?.likelyExtra == true ? nil : assignment?.secondEpisode?.id,
+                likelyExtra: assignment?.likelyExtra ?? false,
                 edition: previous?.editionByHand == true ? previous?.edition ?? "" : assignment?.edition ?? "",
                 editionByHand: previous?.editionByHand ?? false,
                 ranking: assignment?.ranking ?? [])

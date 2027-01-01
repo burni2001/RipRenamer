@@ -148,6 +148,37 @@ public enum EpisodeAssigner {
             }
             return result
         }
+        // A two-parter listed with the combined runtime on each part (an hour-long finale): one file holds both parts,
+        // and a longer one of the disc is another cut of the same two.
+        let combined = combinedEpisodes(files, season: season, episodes: episodes, images: rawImages,
+                                        userEpisodes: userEpisodes, pinned: pinned)
+        if !combined.isEmpty {
+            let used = Set(combined.flatMap { [$0.main] + $0.cuts })
+            let taken = Set(combined.flatMap { [$0.first.id, $0.second.id] })
+            var result = assign(files: files.filter { !used.contains($0.id) }, season: season,
+                                episodes: episodes.filter { !taken.contains($0.id) },
+                                images: rawImages.filter { !used.contains($0.key) },
+                                outliers: outliers.filter { !used.contains($0.key) },
+                                userEpisodes: userEpisodes, pinned: pinned)
+            for found in combined {
+                result[found.main] = EpisodeAssignment(
+                    episode: found.first, confidence: 0.65,
+                    notes: ["Holds both parts: \(found.first.code) and \(found.second.code) are listed with the length of both together. "
+                            + "Check it before renaming."],
+                    secondEpisode: found.second)
+                let name = URL(fileURLWithPath: found.main).lastPathComponent
+                for cut in found.cuts {
+                    result[cut] = EpisodeAssignment(
+                        episode: found.first, confidence: 0.5,
+                        notes: ["Possible duplicate of \(name) (alternate version: same credits, \(minutesText(files, cut)) min instead of "
+                                + "\(minutesText(files, found.main)) min). Check it; right-click → Duplicate if it is one."],
+                        alternateOf: found.main, secondEpisode: found.second)
+                    let longer = minutesText(files, cut) > minutesText(files, found.main) ? cut : found.main
+                    result[longer]?.edition = "Extended"
+                }
+            }
+            return result
+        }
         // Two files of one disc of (nearly) the same length where one has far fewer audio tracks: the poorer one is an
         // alternate version of the same episode (original cut, audio description) and takes no episode.
         // The same applies to a second cut of an episode (broadcast next to extended): same credits, another length.
@@ -308,6 +339,7 @@ public enum EpisodeAssigner {
         }
         // A double episode on the disc makes the run longer than the number of titles.
         guard held.count >= 4, !files.contains(where: { result[$0.id]?.secondEpisode != nil }) else { return result }
+        result = firstDiscCuts(result, held: held, season: season, images: images, userEpisodes: userEpisodes, pinned: pinned)
         var taken = Set(held.compactMap { result[$0.id]?.episode?.number })
         for file in held where !userEpisodes.contains(file.id) && pinned[file.id] == nil {
             guard var found = result[file.id], let episode = found.episode, episode.number > held.count else { continue }
@@ -323,6 +355,43 @@ public enum EpisodeAssigner {
             found.confidence = min(found.confidence, 0.6)
             result[file.id] = found
             taken.insert(pick.number)
+        }
+        return result
+    }
+
+    /// The first disc with one title more than episodes, because one of them is there in two cuts: the title left
+    /// over behind the run, whose credits or frames (even weak ones) point to an episode that a 10 to 30 % longer
+    /// title clearly holds, is the shorter cut of it. The shorter one keeps the episode, the longer one is "Extended".
+    static func firstDiscCuts(_ result: [String: EpisodeAssignment], held: [EpisodeFile], season: Int,
+                              images: [String: ImageEvidence.FileEvidence], userEpisodes: Set<String>,
+                              pinned: [String: Int]) -> [String: EpisodeAssignment] {
+        var result = result
+        // Only when the run in front is complete: every number up to one less than the titles is held.
+        let run = held.count - 1
+        let numbers = Set(held.compactMap { result[$0.id]?.episode?.number })
+        guard run >= 3, (1...run).allSatisfy(numbers.contains) else { return result }
+        for file in held where !userEpisodes.contains(file.id) && pinned[file.id] == nil {
+            guard let episode = result[file.id]?.episode, episode.number > run,
+                  let evidence = images[file.id], let top = evidence.similarity.max(by: { $0.value < $1.value }),
+                  top.value >= 0.99 else { continue }
+            guard let long = held.first(where: { other in
+                guard other.id != file.id, !userEpisodes.contains(other.id), pinned[other.id] == nil,
+                      let found = result[other.id]?.episode, found.id == top.key,
+                      (images[other.id]?.strength ?? 0) >= 0.9, other.duration > 0 else { return false }
+                let ratio = file.duration / other.duration
+                return ratio >= 0.7 && ratio <= 0.9 && runtimeScore(file: file, episode: found) >= 1
+            }), let shared = result[long.id]?.episode else { continue }
+            let name = URL(fileURLWithPath: file.id).lastPathComponent
+            result[file.id] = EpisodeAssignment(
+                episode: shared, confidence: 0.6,
+                notes: ["Shorter cut of \(shared.code): the disc has one title more than episodes, and \(URL(fileURLWithPath: long.id).lastPathComponent) "
+                        + "holds the longer one. Check it before renaming."])
+            result[long.id] = EpisodeAssignment(
+                episode: shared, confidence: 0.5,
+                notes: ["Possible duplicate of \(name) (alternate version: same credits, \(minutesText(held, long.id)) min instead of "
+                        + "\(minutesText(held, file.id)) min). Check it; right-click → Duplicate if it is one."],
+                alternateOf: file.id)
+            result[long.id]?.edition = "Extended"
         }
         return result
     }
@@ -469,6 +538,37 @@ public enum EpisodeAssigner {
 
     private static func minutesText(_ files: [EpisodeFile], _ id: String) -> Int {
         Int(((files.first { $0.id == id }?.duration ?? 0) / 60).rounded())
+    }
+
+    /// Two-parters whose parts are each listed with the runtime of both ("Moving Up (1)" and "(2)" at 44 min in a
+    /// 22 min series), with the file that holds them and its other cuts. The files are those whose credits or frames
+    /// single out exactly these two. Two of about the same length are the parts themselves: then nothing is combined.
+    static func combinedEpisodes(_ files: [EpisodeFile], season: Int, episodes: [EpisodeInfo],
+                                 images: [String: ImageEvidence.FileEvidence], userEpisodes: Set<String>,
+                                 pinned: [String: Int]) -> [(first: EpisodeInfo, second: EpisodeInfo, main: String, cuts: [String])] {
+        let regular = episodes.filter { $0.season == season && season != 0 }.sorted { $0.number < $1.number }
+        let runtimes = regular.compactMap(\.runtime).filter { $0 > 0 }.sorted()
+        guard regular.count >= 3, !runtimes.isEmpty else { return [] }
+        let usual = Double(runtimes[runtimes.count / 2])
+        var found: [(first: EpisodeInfo, second: EpisodeInfo, main: String, cuts: [String])] = []
+        for (a, b) in zip(regular, regular.dropFirst()) {
+            guard partTitle(a, b) != nil, let listed = a.runtime, b.runtime == listed, Double(listed) >= usual * 1.7 else { continue }
+            let both = files.filter { file in
+                guard file.duration > 0, !userEpisodes.contains(file.id), pinned[file.id] == nil,
+                      let evidence = images[file.id], evidence.strength >= 0.9 else { return false }
+                return (evidence.similarity[a.id] ?? 0) >= 0.99 && (evidence.similarity[b.id] ?? 0) >= 0.99
+                    && evidence.similarity.allSatisfy { $0.key == a.id || $0.key == b.id || $0.value <= 0.5 }
+            }
+            guard let main = both.filter({ runtimeScore(file: $0, episode: a) >= 1 })
+                .min(by: { abs($0.duration / 60 - Double(listed)) < abs($1.duration / 60 - Double(listed)) }) else { continue }
+            let others = both.filter { $0.id != main.id }
+            guard others.allSatisfy({ other in
+                let ratio = min(other.duration, main.duration) / max(other.duration, main.duration)
+                return other.disc == main.disc && ratio >= 0.7 && ratio <= 0.9
+            }) else { continue }
+            found.append((a, b, main.id, others.map(\.id)))
+        }
+        return found
     }
 
     /// File ID → the ID of the file that holds the same episode in another cut: two titles of one disc whose credits
@@ -721,6 +821,16 @@ public enum EpisodeAssigner {
                 for (member, slot) in zip(members.sorted(), sortedSlots) { assignment[member] = slot }
             }
         }
+        // A file left over after every episode it fits is taken must not end up on some short special of the list.
+        var leftOver = Set<Int>()
+        for (fileIndex, file) in ordered.enumerated() where !specialsDisc && pinned[file.id] == nil && !userEpisodes.contains(file.id) {
+            guard let index = assignment[fileIndex], candidates[index].season == 0,
+                  lengthFarOff(minutes: file.duration / 60, episode: candidates[index]),
+                  (parts[fileIndex][index].image ?? 0) < 0.99,
+                  seasonEpisodes.contains(where: { runtimeScore(file: file, episode: $0) >= 1 }) else { continue }
+            assignment[fileIndex] = nil
+            leftOver.insert(fileIndex)
+        }
         let takenElsewhere = Set(assignment.compactMap { $0 })
         for (fileIndex, file) in ordered.enumerated() {
             if let part = splitParts[file.id] {
@@ -731,6 +841,16 @@ public enum EpisodeAssigner {
                             + (part.of.isEmpty ? "the episode" : URL(fileURLWithPath: part.of).lastPathComponent)
                             + ". Check it; right-click → Duplicate if it is one."],
                     splitOf: part.of)
+                continue
+            }
+            if leftOver.contains(fileIndex) {
+                var note = "No episode left that it fits: a second copy or cut, or another file holds the wrong episode. Pick it by hand."
+                if let top = topEpisode(images, file.id), let index = candidates.firstIndex(where: { $0.id == top }),
+                   let holder = assignment.firstIndex(of: index) {
+                    note = "Credits or frames point to \(candidates[index].code), which "
+                        + "\(URL(fileURLWithPath: ordered[holder].id).lastPathComponent) has. " + note
+                }
+                result[file.id] = EpisodeAssignment(episode: nil, confidence: 0, notes: [note])
                 continue
             }
             guard let episodeIndex = assignment[fileIndex] else {
