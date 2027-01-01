@@ -13,7 +13,9 @@ struct ParksLaterSeasonsTests {
 
     /// "Moving Up (1)" and "(2)" are both listed with 44 min; the disc holds the finale at 43 and 53 min.
     private var finale: [EpisodeInfo] {
-        [EpisodeInfo(id: 18, season: 6, number: 18, name: "Flu Season 2", runtime: 22),
+        [EpisodeInfo(id: 16, season: 6, number: 16, name: "Galentine's Day", runtime: 22),
+         EpisodeInfo(id: 17, season: 6, number: 17, name: "Prom", runtime: 22),
+         EpisodeInfo(id: 18, season: 6, number: 18, name: "Flu Season 2", runtime: 22),
          EpisodeInfo(id: 19, season: 6, number: 19, name: "One in 8,000", runtime: 22),
          EpisodeInfo(id: 20, season: 6, number: 20, name: "Moving Up (1)", runtime: 44),
          EpisodeInfo(id: 21, season: 6, number: 21, name: "Moving Up (2)", runtime: 44)]
